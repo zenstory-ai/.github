@@ -139,7 +139,7 @@
         "**/*"
       ],
       "maintainer": "worldwonderer",
-      "packageDigest": "0009abd2b82faf752d631b92f029c9b3ee3304712fc56c4688f1de72d4001c15",
+      "packageDigest": "f7bfa5dc804266ddf76b617928ee325634b43443b546dd5bdf3af72b3ad64851",
       "path": "skills/skill-polish",
       "publisher": "worldwonderer",
       "rebuildOn": [],
@@ -156,7 +156,7 @@
         "skill-design",
         "refactoring"
       ],
-      "version": "1.0.1"
+      "version": "1.1.0"
     }
   ]
 }
