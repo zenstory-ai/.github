@@ -13,6 +13,7 @@ belongs in that project's own repository; only cross-repository skills live here
 | [`no-black-box`](no-black-box/) | 不留黑箱的交接讲解：Agent 独立完成一段复杂工作后，按五段线性结构把业务背景、材料清单、逐项算账对比、验证结果与待拍板事项讲透，产出一份可自读也可投屏转发的讲解文档，按需配套确认单，并在对话里单独交付沟通口径与内部细节 |
 | [`prose-gap-polish`](prose-gap-polish/) | 文案与方案精修：合并短碎句、去除自造词与防御性赘述、消除歧义，补齐信息断点并修复逻辑断点 |
 | [`skill-polish`](skill-polish/) | Skill 精简与重构：锁定字符预算并核对真实代码事实，重排单向动线与宿主中立边界，按前沿模型能力清退低信号噪音，清理黑话、反过拟合与模板污染，通过独立复核守住核心约束并校准门禁与测试 |
+| [`chatgpt-gpt6-pro`](chatgpt-gpt6-pro/) | ChatGPT GPT-6 Pro（Chrome CDP 通用版）：通过标准 Chrome 远程调试端口（零 `Runtime.evaluate`，纯 Accessibility Tree 与 DOM）校验模型门禁、驱动 GPT-6 Pro 提问并取回回答，支持多 Chrome 实例并行 |
 
 ## 安装 ｜ Install
 
@@ -29,4 +30,4 @@ mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
 ln -s "$PWD/skills/release-writing" "${CODEX_HOME:-$HOME/.codex}/skills/release-writing"
 ```
 
-五个共享 skill 的版本、文件清单和发布入口见 [`.clawhub/`](../.clawhub/)。
+六个共享 skill 的版本、文件清单和发布入口见 [`.clawhub/`](../.clawhub/)。

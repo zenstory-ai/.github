@@ -16,11 +16,11 @@ concurrency:
 jobs:
   validate:
     name: Shared skill inventory validation
-    uses: zenstory-ai/.github/.github/workflows/clawhub-publish.yml@52ed38cf01292aa0f79b3854513457f6ea4c5420
+    uses: zenstory-ai/.github/.github/workflows/clawhub-publish.yml@a71f8fdfa05b06222e6c0374b000ad8b8259df77
     with:
       source_ref: ${{ github.event.pull_request.head.sha || github.sha }}
       policy_ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      control_ref: 52ed38cf01292aa0f79b3854513457f6ea4c5420
+      control_ref: a71f8fdfa05b06222e6c0374b000ad8b8259df77
       mode: validate
       manifest_path: .clawhub/publish.json
       dry_run: true
