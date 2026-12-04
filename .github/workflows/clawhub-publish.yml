@@ -46,6 +46,7 @@ jobs:
           MANIFEST_PATH: ${{ inputs.manifest_path }}
           CONTROL_REF_INPUT: ${{ inputs.control_ref }}
           POLICY_REF: ${{ inputs.policy_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
           JOB_CONTEXT_JSON: ${{ toJSON(job) }}
         run: |
           set -euo pipefail
@@ -59,6 +60,7 @@ jobs:
           if [[ "$MODE" != bootstrap && "$POLICY_REF" != "$SOURCE_REF" ]]; then echo 'non-bootstrap runs require policy_ref=source_ref' >&2; exit 2; fi
           echo "CONTROL_REF=$CONTROL_REF_INPUT" >> "$GITHUB_ENV"
           echo "POLICY_DIR=$([[ "$POLICY_REF" == "$SOURCE_REF" ]] && echo source || echo policy)" >> "$GITHUB_ENV"
+          echo "SOURCE_FETCH_DEPTH=$([[ "$MODE" == validate && -n "$BASE_REF" ]] && echo 0 || echo 1)" >> "$GITHUB_ENV"
 
       - name: Checkout pinned organization controls
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -74,7 +76,7 @@ jobs:
           repository: ${{ github.repository }}
           ref: ${{ inputs.source_ref }}
           path: source
-          fetch-depth: ${{ (inputs.mode == 'validate' && github.event.pull_request.base.sha != '') && 0 || 1 }}
+          fetch-depth: ${{ env.SOURCE_FETCH_DEPTH }}
           persist-credentials: false
 
       - name: Checkout immutable reviewed policy manifest
