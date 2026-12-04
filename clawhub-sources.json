@@ -312,6 +312,12 @@
       "slug": "skill-polish",
       "repository": "zenstory-ai/.github",
       "path": "skills/skill-polish"
+    },
+    {
+      "publisher": "worldwonderer",
+      "slug": "chatgpt-gpt6-pro",
+      "repository": "zenstory-ai/.github",
+      "path": "skills/chatgpt-gpt6-pro"
     }
   ]
 }
