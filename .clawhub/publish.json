@@ -192,6 +192,40 @@
         "gpt-6-pro"
       ],
       "version": "1.0.0"
+    },
+    {
+      "categories": [
+        "creative",
+        "automation"
+      ],
+      "displayName": "剪映专业版（Mac）导出与还原",
+      "disposition": "excluded",
+      "excludeReason": "Available from this repository only; ClawHub publication has not been requested.",
+      "include": [
+        "**/*"
+      ],
+      "maintainer": "worldwonderer",
+      "path": "skills/jianying-macos",
+      "publisher": "worldwonderer",
+      "rebuildOn": [],
+      "rights": {
+        "evidence": "Not submitted for MIT-0 distribution.",
+        "status": "unconfirmed"
+      },
+      "runtimeDependsOn": [
+        "bin:python3",
+        "bin:ffmpeg"
+      ],
+      "slug": "jianying-macos",
+      "supportedRuntimes": [],
+      "topics": [
+        "jianying",
+        "capcut",
+        "ffmpeg",
+        "lut",
+        "color-grading"
+      ],
+      "version": "1.0.0"
     }
   ]
 }
