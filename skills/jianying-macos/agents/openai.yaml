@@ -1,0 +1,4 @@
+interface:
+  display_name: "剪映专业版（Mac）"
+  short_description: "在 Mac 上操作剪映导出并核验画面，再用 ffmpeg 还原剪映的调色、滤镜、锐化和文字"
+  default_prompt: "用 $jianying-macos 按这份需求操作本机剪映，导出并核验样张；需要程序出片时，再用 ffmpeg 还原成一样的画面。"
