@@ -15,7 +15,7 @@ belongs in that project's own repository; only cross-repository skills live here
 | [`skill-polish`](skill-polish/) | Skill 精简与重构：锁定字符预算并核对真实代码事实，重排单向动线与宿主中立边界，按前沿模型能力清退低信号噪音，清理黑话、反过拟合与模板污染，通过独立复核守住核心约束并校准门禁与测试 |
 | [`chatgpt-gpt6-pro`](chatgpt-gpt6-pro/) | ChatGPT GPT-6 Pro（Chrome CDP 通用版）：通过标准 Chrome 远程调试端口（零 `Runtime.evaluate`，纯 Accessibility Tree 与 DOM）校验模型门禁、驱动 GPT-6 Pro 提问并取回回答，支持多 Chrome 实例并行 |
 | [`jianying-macos`](jianying-macos/) | 剪映专业版（Mac）导出与还原：操作本机剪映导出并核验静帧、短视频和效果样张；从导出图量出调色、滤镜、锐化、文字和动画，用 ffmpeg 还原并逐像素验收 |
-| [`story-archetype-miner`](story-archetype-miner/) | 故事原型提炼与成树：从完结小说语料中提炼纯净脱敏的具体故事原型，经同构归并、特色变体保留与自底向上情境聚枝，构建并增量维护故事原型树与真实共现图谱 |
+| [`story-archetype-miner`](story-archetype-miner/) | 故事原型提炼与成树：无损通读完结短篇或按行号满章批读千章长篇，聚合完整剧情单元并脱敏提纯为纯净具体故事原型，经同构归并、特色变体保留与自底向上聚枝持续维护故事原型树 |
 
 ## 安装 ｜ Install
 

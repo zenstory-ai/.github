@@ -41,5 +41,5 @@ first publication. Manual dry runs remain available without credentials.
 
 Later skill changes require a per-skill version bump, refreshed `packageDigest`,
 and a stable GitHub Release on `main`. Editing drifting `main` alone does not
-replace an already approved release. The anonymous daily audit covers these
+replace an already approved release. The on-demand anonymous audit (`clawhub-audit.yml`) covers these
 six skills alongside the product skill packs.
