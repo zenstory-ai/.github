@@ -226,6 +226,39 @@
         "color-grading"
       ],
       "version": "1.0.0"
+    },
+    {
+      "categories": [
+        "creative",
+        "research"
+      ],
+      "displayName": "故事原型提炼与成树",
+      "disposition": "excluded",
+      "excludeReason": "Available from this repository only; ClawHub publication has not been requested.",
+      "include": [
+        "**/*"
+      ],
+      "maintainer": "worldwonderer",
+      "path": "skills/story-archetype-miner",
+      "publisher": "worldwonderer",
+      "rebuildOn": [],
+      "rights": {
+        "evidence": "Not submitted for MIT-0 distribution.",
+        "status": "unconfirmed"
+      },
+      "runtimeDependsOn": [
+        "bin:python3"
+      ],
+      "slug": "story-archetype-miner",
+      "supportedRuntimes": [],
+      "topics": [
+        "storytelling",
+        "fiction",
+        "archetypes",
+        "corpus-mining",
+        "narrative"
+      ],
+      "version": "1.0.0"
     }
   ]
 }
