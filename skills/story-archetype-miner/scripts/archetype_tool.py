@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Deterministic I/O, idempotent ledger, structural validation, and stats rendering
-for story-archetype-miner.
+"""Deterministic I/O, mechanical line-index, lossless batch planning, idempotent
+ledger, structural validation, and stats rendering for story-archetype-miner.
 
-Intentionally contains ZERO text-engineering heuristics (no TF-IDF, cosine similarity,
-or n-gram matching). All semantic extraction, deduplication, variant curation, and
-tree rebalancing are performed directly by the Agent.
+Intentionally contains ZERO text-engineering heuristics (no TF-IDF, cosine
+similarity, n-gram matching) and ZERO text slicing or character truncation.
+Every short story and every planned long-novel chapter batch is read by the
+Agent in full; all semantic reading, plot-unit aggregation, deduplication,
+variant curation, and tree rebalancing are performed directly by the Agent.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import random
 import re
@@ -18,6 +21,27 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+CHAPTER_NUM_CHARS = "〇零一二三四五六七八九十百千万两0-9"
+CHAPTER_HEADING_PATTERNS = (
+    # Combined volume + chapter heading, e.g. 第一卷 第1章 标题
+    re.compile(
+        rf"^\s*(?:#{{1,6}}\s+)?(?:正文(?:卷)?\s+)?第\s*[{CHAPTER_NUM_CHARS}]+\s*(?:卷|部(?!分))"
+        rf"(?:\s+|《[^》\n]{{1,16}}》\s*)第\s*[{CHAPTER_NUM_CHARS}]+\s*(?:章[^\n。]{{0,45}}|[回节](?:$|[\s:：、.．\-—【《「（(][^\n。]{{0,45}}))\s*$"
+    ),
+    # Standard Chinese chapter heading, e.g. 第1章 / 第 1 章 / 第一千零一章 标题
+    re.compile(
+        rf"^\s*(?:#{{1,6}}\s+)?(?:正文(?:卷)?\s+)?第\s*[{CHAPTER_NUM_CHARS}]+\s*"
+        rf"(?:章[^\n。]{{0,45}}|[回节](?:$|[\s:：、.．\-—【《「（(][^\n。]{{0,45}}))\s*$"
+    ),
+    # English chapter heading, e.g. Chapter 1 Title
+    re.compile(r"^\s*(?:#{1,6}\s+)?Chapter\s+[0-9]+\b[^\n。]{0,45}\s*$", re.IGNORECASE),
+    # Prologue / epilogue / extras
+    re.compile(
+        rf"^\s*(?:#{{1,6}}\s+)?(?:楔子|序章|引子|前言|后记|尾声|番外(?:[{CHAPTER_NUM_CHARS}]+)?)"
+        r"(?:[\s:：\-—]+[^\n。]{0,40})?\s*$"
+    ),
+)
 
 
 def load_json(path: Path) -> Any:
@@ -58,72 +82,160 @@ def extract_tag_titles(info: dict[str, Any]) -> set[str]:
     return tags
 
 
-def slice_short_windows(text: str, window_count: int = 8, window_chars: int = 360) -> list[str]:
-    clean = text.replace("<br>", "\n")
-    length = len(clean)
-    if length == 0:
-        return []
-    windows: list[str] = []
-    for k in range(window_count):
-        pos = int(length * k / window_count)
-        pct = int(k * (100.0 / window_count))
-        windows.append(f"[{pct}%] " + " ".join(clean[pos : pos + window_chars].split()))
-    windows.append("[100%] " + " ".join(clean[-window_chars:].split()))
-    return windows
+def normalize_source_text(raw: str) -> str:
+    """Normalize line endings and HTML <br> tags into plain LF lines without dropping text."""
+    text = raw.replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    return text
 
 
 def parse_chapter_range(spec: str) -> tuple[int, int]:
     m = re.fullmatch(r"\s*(\d+)\s*-\s*(\d+)\s*", spec)
     if not m:
-        raise ValueError(f"Invalid --long-chapters range '{spec}', expected e.g. '1-15'")
+        raise ValueError(f"Invalid chapter range '{spec}', expected e.g. '1-30'")
     start, end = int(m.group(1)), int(m.group(2))
     if start < 1 or end < start:
         raise ValueError(f"Invalid chapter range {start}-{end}")
     return start, end
 
 
-def split_chapters_from_text(text: str) -> list[tuple[str, str]]:
-    clean = text.replace("<br>", "\n")
-    pattern = re.compile(r"(?m)^\s*(第[0-9一二三四五六七八九十百千万两]+[章回节][^\n。]{0,45})\s*$")
-    matches = list(pattern.finditer(clean))
-    if not matches:
-        return []
-    chapters: list[tuple[str, str]] = []
-    for i, m in enumerate(matches):
-        title = m.group(1).strip()
-        start = m.end()
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(clean)
-        body = " ".join(clean[start:end].split())
-        chapters.append((title, body))
-    return chapters
+def is_chapter_heading(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped or len(stripped) > 55:
+        return False
+    return any(pat.match(stripped) for pat in CHAPTER_HEADING_PATTERNS)
 
 
-def slice_long_arc(
-    text: str,
-    chapter_range: tuple[int, int],
-    max_chars_per_chapter: int = 600,
-) -> list[str]:
-    start_ch, end_ch = chapter_range
-    chapters = split_chapters_from_text(text)
-    if chapters:
-        picked = chapters[start_ch - 1 : end_ch]
-        return [
-            f"[Ch{start_ch + idx} {title}] {body[:max_chars_per_chapter]}"
-            for idx, (title, body) in enumerate(picked)
-        ]
-    # Fallback when no explicit chapter headings exist: take contiguous span proportional to range
-    clean = " ".join(text.replace("<br>", "\n").split())
-    approx_ch = 2500
-    lo = (start_ch - 1) * approx_ch
-    hi = min(len(clean), end_ch * approx_ch)
-    span = clean[lo:hi]
-    if not span:
-        return []
-    chunk = max_chars_per_chapter
-    return [
-        f"[Span {i + 1}] {span[i * chunk : (i + 1) * chunk]}"
-        for i in range(0, min(end_ch - start_ch + 1, (len(span) + chunk - 1) // chunk))
-    ]
+def build_chapter_index(
+    source_path: Path,
+    csv_path: Path,
+    locator_path: str | None = None,
+) -> list[dict[str, Any]]:
+    """Build a purely mechanical physical line-number chapter index (zero text truncation)."""
+    raw = source_path.read_text(encoding="utf-8", errors="ignore")
+    lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+
+    heading_indices: list[tuple[int, str]] = []
+    for idx, line in enumerate(lines):
+        if is_chapter_heading(line):
+            heading_indices.append((idx, line.strip()))
+
+    loc_label = locator_path or str(source_path)
+    rows: list[dict[str, Any]] = []
+    if not heading_indices:
+        # Single-block fallback: still zero truncation, full file line range
+        total_chars = sum(len(ln.strip()) for ln in lines)
+        rows.append(
+            {
+                "chapter": 1,
+                "title": source_path.stem,
+                "start_line": 1,
+                "end_line": max(1, len(lines)),
+                "char_count": total_chars,
+                "source_locator": f"{loc_label}:L1-L{max(1, len(lines))}",
+            }
+        )
+    else:
+        for ch_num, (start_idx, title) in enumerate(heading_indices, start=1):
+            end_idx = (
+                heading_indices[ch_num][0] - 1
+                if ch_num < len(heading_indices)
+                else len(lines) - 1
+            )
+            start_line = start_idx + 1
+            end_line = max(start_line, end_idx + 1)
+            char_count = sum(len(lines[i].strip()) for i in range(start_idx, end_idx + 1))
+            rows.append(
+                {
+                    "chapter": ch_num,
+                    "title": title,
+                    "start_line": start_line,
+                    "end_line": end_line,
+                    "char_count": char_count,
+                    "source_locator": f"{loc_label}:L{start_line}-L{end_line}",
+                }
+            )
+
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    with csv_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=["chapter", "title", "start_line", "end_line", "char_count", "source_locator"],
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+    return rows
+
+
+def load_chapter_index(csv_path: Path) -> list[dict[str, Any]]:
+    """Read chapter_index.csv produced either by this tool or by story-long-analyze."""
+    rows: list[dict[str, Any]] = []
+    with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            rows.append(
+                {
+                    "chapter": int(row["chapter"]),
+                    "title": str(row.get("title") or "").strip(),
+                    "start_line": int(row["start_line"]),
+                    "end_line": int(row["end_line"]),
+                    "char_count": int(row.get("char_count") or 0),
+                    "source_locator": str(row.get("source_locator") or "").strip(),
+                }
+            )
+    return rows
+
+
+def plan_full_chapter_batches(
+    rows: list[dict[str, Any]],
+    chapter_range: tuple[int, int] | None = None,
+    max_chapters: int = 3,
+    max_chars: int = 25000,
+) -> list[dict[str, Any]]:
+    """Group full contiguous chapters into lossless reading batches (never splits inside a chapter)."""
+    picked = rows
+    if chapter_range is not None:
+        lo, hi = chapter_range
+        picked = [r for r in rows if lo <= r["chapter"] <= hi]
+
+    batches: list[dict[str, Any]] = []
+    cur: list[dict[str, Any]] = []
+    cur_chars = 0
+
+    def flush() -> None:
+        nonlocal cur, cur_chars
+        if not cur:
+            return
+        ch_start = cur[0]["chapter"]
+        ch_end = cur[-1]["chapter"]
+        start_line = cur[0]["start_line"]
+        end_line = cur[-1]["end_line"]
+        loc_base = cur[0]["source_locator"].rsplit(":L", 1)[0] if ":L" in cur[0]["source_locator"] else ""
+        batches.append(
+            {
+                "batch_id": f"RAW-{ch_start}-{ch_end}",
+                "chapters": [r["chapter"] for r in cur],
+                "titles": [r["title"] for r in cur],
+                "start_line": start_line,
+                "end_line": end_line,
+                "char_count": cur_chars,
+                "source_locator": f"{loc_base}:L{start_line}-L{end_line}" if loc_base else f"L{start_line}-L{end_line}",
+            }
+        )
+        cur = []
+        cur_chars = 0
+
+    for row in picked:
+        row_chars = row["char_count"]
+        if cur and (len(cur) >= max_chapters or cur_chars + row_chars > max_chars):
+            flush()
+        cur.append(row)
+        cur_chars += row_chars
+        if row_chars > max_chars:
+            flush()
+    flush()
+    return batches
 
 
 def cmd_sample(args: argparse.Namespace) -> int:
@@ -192,42 +304,90 @@ def cmd_sample(args: argparse.Namespace) -> int:
                     next_keys.append(ck)
         cat_keys = next_keys
 
-    ch_range = parse_chapter_range(args.long_chapters) if args.mode == "long" else (1, 15)
+    ch_range = parse_chapter_range(args.chapters) if args.chapters else None
     start_num = len(processed) + 1
     out_dir = Path(args.out_dir)
+    books_dir = out_dir / "books"
     batches_dir = out_dir / "batches"
+    books_dir.mkdir(parents=True, exist_ok=True)
     batches_dir.mkdir(parents=True, exist_ok=True)
 
     digests: list[dict[str, Any]] = []
     manifest_entries: list[dict[str, Any]] = []
     for offset, item in enumerate(selected):
         sample_id = f"{args.id_prefix}{start_num + offset:03d}"
-        body = (item["dir"] / "正文.txt").read_text(encoding="utf-8", errors="ignore")
-        windows = (
-            slice_short_windows(body)
-            if args.mode == "short"
-            else slice_long_arc(body, ch_range)
-        )
+        raw_body = (item["dir"] / "正文.txt").read_text(encoding="utf-8", errors="ignore")
+        normalized = normalize_source_text(raw_body)
         info = item["info"]
-        digests.append(
-            {
-                "sample_id": sample_id,
-                "track": args.track or args.tag or args.category or "default",
-                "bucket": item["category"],
-                "mode": args.mode,
-                "chapters": item["chapters"],
-                "chars": len(body),
-                "tags": item["tags"][:6],
-                "intro": " ".join(str(info.get("intro") or "").split())[:240],
-                "windows": windows,
-            }
-        )
+        track_name = args.track or args.tag or args.category or "default"
+
+        if args.mode == "short":
+            # Full unmodified text: zero windowing, zero character truncation
+            src_path = books_dir / f"{sample_id}.txt"
+            src_path.write_text(normalized, encoding="utf-8")
+            digests.append(
+                {
+                    "sample_id": sample_id,
+                    "track": track_name,
+                    "bucket": item["category"],
+                    "mode": "short",
+                    "chapters": item["chapters"],
+                    "chars": len(normalized),
+                    "tags": item["tags"][:6],
+                    "intro": " ".join(str(info.get("intro") or "").split())[:240],
+                    "source_file": str(src_path),
+                }
+            )
+        else:
+            # Long mode: full unmodified source + mechanical line index + full-chapter batch plan
+            bdir = books_dir / sample_id
+            bdir.mkdir(parents=True, exist_ok=True)
+            src_path = bdir / "source.txt"
+            src_path.write_text(normalized, encoding="utf-8")
+            csv_path = bdir / "chapter_index.csv"
+            rows = build_chapter_index(src_path, csv_path, locator_path=str(src_path))
+            plan = plan_full_chapter_batches(
+                rows,
+                chapter_range=ch_range,
+                max_chapters=args.chapters_per_batch,
+                max_chars=args.max_batch_chars,
+            )
+            plan_path = bdir / "plan.json"
+            write_json(
+                plan_path,
+                {
+                    "sample_id": sample_id,
+                    "track": track_name,
+                    "bucket": item["category"],
+                    "source_file": str(src_path),
+                    "chapter_index": str(csv_path),
+                    "total_chapters": len(rows),
+                    "planned_batches": len(plan),
+                    "batches": plan,
+                },
+            )
+            digests.append(
+                {
+                    "sample_id": sample_id,
+                    "track": track_name,
+                    "bucket": item["category"],
+                    "mode": "long",
+                    "chapters": len(rows),
+                    "chars": len(normalized),
+                    "tags": item["tags"][:6],
+                    "intro": " ".join(str(info.get("intro") or "").split())[:240],
+                    "source_file": str(src_path),
+                    "chapter_index": str(csv_path),
+                    "plan_file": str(plan_path),
+                    "planned_batches": len(plan),
+                }
+            )
         manifest_entries.append(
             {
                 "sample_id": sample_id,
                 "book_id": item["book_id"],
                 "bucket": item["category"],
-                "track": args.track or args.tag or args.category or "default",
+                "track": track_name,
                 "mode": args.mode,
             }
         )
@@ -297,28 +457,92 @@ def cmd_commit_ledger(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_plan_long(args: argparse.Namespace) -> int:
+    if not args.chapter_index and not args.source:
+        raise ValueError("Provide either --chapter-index or --source")
+    if args.chapter_index and Path(args.chapter_index).exists():
+        csv_path = Path(args.chapter_index)
+        rows = load_chapter_index(csv_path)
+    else:
+        source_path = Path(args.source)
+        if not source_path.is_file():
+            raise FileNotFoundError(f"Source file not found: {source_path}")
+        if args.normalize_out:
+            norm_path = Path(args.normalize_out)
+            norm_path.parent.mkdir(parents=True, exist_ok=True)
+            norm_path.write_text(
+                normalize_source_text(source_path.read_text(encoding="utf-8", errors="ignore")),
+                encoding="utf-8",
+            )
+            source_path = norm_path
+        csv_path = Path(args.chapter_index) if args.chapter_index else source_path.with_name("chapter_index.csv")
+        rows = build_chapter_index(source_path, csv_path, locator_path=str(source_path))
+
+    ch_range = parse_chapter_range(args.chapters) if args.chapters else None
+    plan = plan_full_chapter_batches(
+        rows,
+        chapter_range=ch_range,
+        max_chapters=args.chapters_per_batch,
+        max_chars=args.max_batch_chars,
+    )
+    result = {
+        "ok": True,
+        "chapter_index": str(csv_path),
+        "total_chapters": len(rows),
+        "planned_batches": len(plan),
+        "batches": plan,
+    }
+    if args.output:
+        write_json(Path(args.output), result)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
 def cmd_merge_extracted(args: argparse.Namespace) -> int:
     inputs = [Path(p) for p in args.inputs]
     units: list[dict[str, Any]] = []
     uid = args.start_uid
     for path in inputs:
-        books = load_json(path)
-        for book in books:
-            sid = str(book["sample_id"])
-            bucket = str(book.get("bucket") or "未分类")
-            track = str(book.get("track") or "default")
-            for u in book.get("units", []):
-                units.append(
-                    {
+        items = load_json(path)
+        if not isinstance(items, list):
+            raise ValueError(f"Expected JSON array in {path}")
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            sid = str(entry["sample_id"])
+            bucket = str(entry.get("bucket") or "未分类")
+            track = str(entry.get("track") or "default")
+            if isinstance(entry.get("units"), list):
+                # Nested per-book format: [{sample_id, bucket, units: [{title, story, ...}]}]
+                for u in entry["units"]:
+                    rec: dict[str, Any] = {
                         "uid": f"U{uid:04d}",
                         "sample_id": sid,
-                        "bucket": bucket,
-                        "track": track,
+                        "bucket": str(u.get("bucket") or bucket),
+                        "track": str(u.get("track") or track),
                         "title": str(u["title"]).strip(),
                         "story": str(u["story"]).strip(),
                     }
-                )
+                    if u.get("chapter_range"):
+                        rec["chapter_range"] = str(u["chapter_range"]).strip()
+                    units.append(rec)
+                    uid += 1
+            elif "title" in entry and "story" in entry:
+                # Flat unit array format: [{sample_id, chapter_range?, bucket?, title, story}]
+                rec = {
+                    "uid": f"U{uid:04d}",
+                    "sample_id": sid,
+                    "bucket": bucket,
+                    "track": track,
+                    "title": str(entry["title"]).strip(),
+                    "story": str(entry["story"]).strip(),
+                }
+                if entry.get("chapter_range"):
+                    rec["chapter_range"] = str(entry["chapter_range"]).strip()
+                units.append(rec)
                 uid += 1
+    if not units:
+        raise ValueError("No extracted story units found in input files")
     write_json(Path(args.output), units)
     print(json.dumps({"ok": True, "units": len(units), "output": args.output}, ensure_ascii=False))
     return 0
@@ -661,7 +885,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Deterministic helper for story-archetype-miner")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_sample = sub.add_parser("sample", help="Stratified corpus sampling with ledger idempotency")
+    p_sample = sub.add_parser("sample", help="Lossless stratified corpus sampling with ledger idempotency")
     p_sample.add_argument("--corpus-dir", required=True)
     p_sample.add_argument("--mode", choices=("short", "long"), default="short")
     p_sample.add_argument("--tag", default="")
@@ -669,7 +893,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_sample.add_argument("--track", default="")
     p_sample.add_argument("--min-chapters", type=int, default=0)
     p_sample.add_argument("--max-chapters", type=int, default=0)
-    p_sample.add_argument("--long-chapters", default="1-15")
+    p_sample.add_argument("--chapters", default="", help="Optional chapter range for long mode, e.g. '1-30'")
+    p_sample.add_argument("--chapters-per-batch", type=int, default=3)
+    p_sample.add_argument("--max-batch-chars", type=int, default=25000)
     p_sample.add_argument("--limit", type=int, default=50)
     p_sample.add_argument("--batch-size", type=int, default=10)
     p_sample.add_argument("--id-prefix", default="B")
@@ -677,6 +903,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_sample.add_argument("--ledger", default="")
     p_sample.add_argument("--out-dir", required=True)
     p_sample.set_defaults(func=cmd_sample)
+
+    p_plan = sub.add_parser("plan-long", help="Build line-number chapter index and plan full-chapter batches (zero truncation)")
+    p_plan.add_argument("--source", default="", help="Path to full UTF-8 novel text")
+    p_plan.add_argument("--normalize-out", default="", help="Optional path to write <br>/CRLF-normalized full text")
+    p_plan.add_argument("--chapter-index", default="", help="Existing or output chapter_index.csv path")
+    p_plan.add_argument("--chapters", default="", help="Optional contiguous chapter range, e.g. '1-30'")
+    p_plan.add_argument("--chapters-per-batch", type=int, default=3)
+    p_plan.add_argument("--max-batch-chars", type=int, default=25000)
+    p_plan.add_argument("--output", "--out", dest="output", default="")
+    p_plan.set_defaults(func=cmd_plan_long)
 
     p_commit = sub.add_parser("commit-ledger", help="Record processed book_ids into private ledger")
     p_commit.add_argument("--manifest", required=True)
@@ -686,7 +922,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_merge = sub.add_parser("merge-extracted", help="Merge extracted batch files into raw.json")
     p_merge.add_argument("--inputs", nargs="+", required=True)
     p_merge.add_argument("--start-uid", type=int, default=1)
-    p_merge.add_argument("--output", required=True)
+    p_merge.add_argument("--output", "--out", dest="output", required=True)
     p_merge.set_defaults(func=cmd_merge_extracted)
 
     p_verify = sub.add_parser("verify", help="Validate tree structure, IDs, redirects, and branch sizes")
