@@ -1,0 +1,4 @@
+interface:
+  display_name: "故事原型提炼与成树"
+  short_description: "从完结小说语料提炼纯净脱敏的具体故事原型，同构归并并自底向上增量维护故事原型树"
+  default_prompt: "用 $story-archetype-miner 对指定小说语料执行分层抽样、纯净脱敏抽取、同构归并与自底向上成树，输出公开原型树和共现报告。"
