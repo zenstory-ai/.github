@@ -1,8 +1,8 @@
 # ClawHub distribution control
 
-ClawHub is a release channel, not a recursive mirror. Each canonical product repository owns one reviewed `.clawhub/publish.json`; this repository supplies the pinned reusable writer and an anonymous daily audit.
+ClawHub is a release channel, not a recursive mirror. Each canonical product repository owns one reviewed `.clawhub/publish.json`; this repository supplies the pinned reusable writer and an on-demand anonymous public audit.
 
-This repository also publishes its own five shared skills through
+This repository also publishes its own six shared skills through
 `.github/workflows/publish-skills.yml` and `.clawhub/publish.json`. The shared
 control scripts and community files are outside every skill package. See
 [the shared-skill release instructions](../.clawhub/README.md) for bootstrap,
@@ -18,7 +18,7 @@ After bootstrap, product callers use:
 - `reconcile`: scheduled (weekly in product callers) or manual `workflow_dispatch`, the exact commit of the latest approved stable release;
 - `validate`: token-free PR/package checks.
 
-All three writer entries share the repository concurrency group and do not cancel a running writer. The central daily audit only reads public data and manages deduplicated issues in `zenstory-ai/.github`.
+All three writer entries share the repository concurrency group and do not cancel a running writer. The central audit (`workflow_dispatch` only) reads public data and writes its report to the workflow summary and uploaded JSON artifact without creating issues.
 
 ## Reusable workflow contract
 
