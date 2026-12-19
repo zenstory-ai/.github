@@ -447,22 +447,18 @@ class TestNegativeValidationGuards(unittest.TestCase):
         self.assertTrue(any("still exists in prototypes" in e for e in res["errors"]))
         self.assertTrue(any("target does not exist" in e for e in res["errors"]))
 
-    def test_reject_v1_duplicate_sample_id_in_member_uids(self) -> None:
-        raw_units = [
-            {"uid": "U0001", "sample_id": "B001", "bucket": "现言", "track": "追妻", "title": "u1", "story": "s1"},
-            {"uid": "U0002", "sample_id": "B001", "bucket": "现言", "track": "追妻", "title": "u2", "story": "s2"},
-        ]
+    def test_reject_legacy_v1_tree_field(self) -> None:
         v1_tree = {
             "root_title": "旧版树",
             "prototypes": [
-                {"id": "P01", "title": "t1", "story": "s1", "variants": [], "member_uids": ["U0001", "U0002"]},
+                {"id": "P01", "world": "现代", "title": "t1", "story": "s1", "variants": []},
             ],
             "tree": [{"branch_id": "T1", "name": "主枝", "children": [{"sub_id": "T1-1", "name": "子枝", "prototype_ids": ["P01"]}]}],
             "redirects": {},
         }
-        res = tool.validate_bundle(v1_tree, raw_stories=raw_units)
+        res = tool.validate_bundle(v1_tree)
         self.assertFalse(res["ok"])
-        self.assertTrue(any("Duplicate sample_id within prototype 'P01'" in e for e in res["errors"]))
+        self.assertTrue(any("must contain 'nodes'" in e for e in res["errors"]))
 
     def test_reject_all_forbidden_privacy_and_slop_keys(self) -> None:
         for bad_key in sorted(tool.FORBIDDEN_PUBLIC_KEYS):
@@ -486,58 +482,7 @@ class TestNegativeValidationGuards(unittest.TestCase):
         self.assertIn("book_id", errs[0])
 
 
-class TestBackwardCompatV1AndLedger(unittest.TestCase):
-    def test_v1_tree_verify_and_render(self) -> None:
-        raw_units = [
-            {"uid": "U0001", "sample_id": "B001", "bucket": "现言", "track": "追妻", "title": "u1", "story": "s1"},
-            {"uid": "U0002", "sample_id": "B001", "bucket": "现言", "track": "追妻", "title": "u2", "story": "s2"},
-            {"uid": "U0003", "sample_id": "B002", "bucket": "现言", "track": "追妻", "title": "u3", "story": "s3"},
-            {"uid": "U0004", "sample_id": "B002", "bucket": "现言", "track": "追妻", "title": "u4", "story": "s4"},
-        ]
-        v1_tree = {
-            "root_title": "旧版追妻树",
-            "prototypes": [
-                {"id": "P01", "title": "原型一", "story": "旧版故事白描一", "variants": [], "tracks": ["追妻"], "member_uids": ["U0001", "U0003"]},
-                {"id": "P02", "title": "原型二", "story": "旧版故事白描二", "variants": [], "tracks": ["追妻"], "member_uids": ["U0002", "U0004"]},
-            ],
-            "tree": [
-                {
-                    "branch_id": "T1",
-                    "name": "主枝一",
-                    "children": [
-                        {"sub_id": "T1-1", "name": "子枝一", "prototype_ids": ["P01", "P02"]}
-                    ],
-                }
-            ],
-            "redirects": {},
-        }
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            tool.write_json(tmp / "tree.json", v1_tree)
-            tool.write_json(tmp / "raw.json", raw_units)
-
-            rc, out, err = _run_cli(["verify", "--tree", str(tmp / "tree.json"), "--raw", str(tmp / "raw.json"), "--max-sub-size", "8"])
-            self.assertEqual(rc, 0, err)
-            vres = json.loads(out)
-            self.assertEqual(vres["schema_mode"], "v1")
-            self.assertIn("overloaded_sub_branches", vres)
-
-            rc2, _out2, err2 = _run_cli([
-                "render",
-                "--tree", str(tmp / "tree.json"),
-                "--raw", str(tmp / "raw.json"),
-                "--public-json", str(tmp / "public.json"),
-                "--report", str(tmp / "report.md"),
-                "--curve-step", "1",
-                "--convergence-perms", "20",
-            ])
-            self.assertEqual(rc2, 0, err2)
-            pub = json.loads((tmp / "public.json").read_text(encoding="utf-8"))
-            self.assertEqual(pub["root_title"], "旧版追妻树")
-            self.assertIn("convergence_curve", pub["summary"])
-            self.assertIn("marginal_new", pub["summary"])
-            self.assertEqual(pub["summary"]["prototype_count"], 2)
-
+class TestLedgerAndSampling(unittest.TestCase):
     def test_sample_composite_ledger_fingerprint_dedup_and_long_segments(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -620,7 +565,7 @@ class TestBackwardCompatV1AndLedger(unittest.TestCase):
             ledger2 = json.loads(ledger_path.read_text(encoding="utf-8"))
             self.assertEqual(ledger2["processed_books"]["heiyan:1001"]["chapters_read"], ["1-2", "3-4"])
 
-    def test_plan_long_and_merge_extracted_v1_v2(self) -> None:
+    def test_plan_long_and_merge_extracted(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             src = tmp / "novel.txt"

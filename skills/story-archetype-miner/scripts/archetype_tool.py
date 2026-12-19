@@ -498,7 +498,7 @@ def cmd_sample(args: argparse.Namespace) -> int:
                 str(info.get("author") or info.get("author_name") or ""),
             )
 
-        existing_rec = processed_map.get(comp_key) or processed_map.get(book_id)
+        existing_rec = processed_map.get(comp_key)
         reuse_sample_id: str | None = None
         if existing_rec is not None:
             prev_segs = normalize_chapters_read(existing_rec.get("chapters_read"))
@@ -747,8 +747,7 @@ def cmd_commit_ledger(args: argparse.Namespace) -> int:
         fp = str(entry.get("fingerprint") or "").strip()
         segs = normalize_chapters_read(entry.get("chapters_read")) or ["all"]
 
-        # Check composite key first, then bare book_id for v1 ledger upgrade
-        existing_key = key if key in ledger["processed_books"] else (bid if bid in ledger["processed_books"] else None)
+        existing_key = key if key in ledger["processed_books"] else None
         if existing_key is None:
             rec: dict[str, Any] = {
                 "sample_id": entry["sample_id"],
@@ -1029,39 +1028,6 @@ def walk_tree(
     return all_pids, pid_to_path, leaves, max_depth, branch_count
 
 
-def _normalize_legacy_tree(tree_list: list[dict[str, Any]], errors: list[str]) -> list[dict[str, Any]]:
-    """Convert v1 two-level `tree[]` (branch_id/sub_id) into canonical recursive `nodes[]`."""
-    nodes: list[dict[str, Any]] = []
-    for br in tree_list:
-        if not isinstance(br, dict):
-            errors.append("Legacy tree branch must be an object")
-            continue
-        bid = str(br.get("branch_id") or br.get("id") or "").strip()
-        bname = str(br.get("name") or "").strip()
-        children = br.get("children")
-        sub_nodes: list[dict[str, Any]] = []
-        if isinstance(children, list):
-            for sub in children:
-                if not isinstance(sub, dict):
-                    errors.append(f"Legacy sub-branch under '{bid}' must be an object")
-                    continue
-                sid = str(sub.get("sub_id") or sub.get("id") or "").strip()
-                sname = str(sub.get("name") or "").strip()
-                node: dict[str, Any] = {"id": sid, "name": sname}
-                if "children" in sub and sub["children"] is not None:
-                    node["children"] = sub["children"]
-                if "prototype_ids" in sub and sub["prototype_ids"] is not None:
-                    node["prototype_ids"] = sub["prototype_ids"]
-                sub_nodes.append(node)
-        br_node: dict[str, Any] = {"id": bid, "name": bname}
-        if children is not None:
-            br_node["children"] = sub_nodes
-        if "prototype_ids" in br and br["prototype_ids"] is not None:
-            br_node["prototype_ids"] = br["prototype_ids"]
-        nodes.append(br_node)
-    return nodes
-
-
 def _load_list_files(paths: list[str] | None) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for p in paths or []:
@@ -1081,13 +1047,11 @@ def load_bundle_inputs(
     samples_paths: list[str] | None = None,
     manifest_paths: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Load v2 (decoupled or unified clustering.json) or v1 (tree.json + raw.json) inputs."""
+    """Load v2 (decoupled or unified clustering.json) inputs."""
     tree_data = load_json(tree_path)
     if not isinstance(tree_data, dict):
         raise ValueError(f"Tree file must be a JSON object: {tree_path}")
 
-    is_v2_nodes = "nodes" in tree_data and tree_data["nodes"] is not None
-    is_v1_tree = "tree" in tree_data and tree_data["tree"] is not None
     external_protos = bool(prototypes_path)
 
     redirects: dict[str, str] = {}
@@ -1141,8 +1105,6 @@ def load_bundle_inputs(
 
     return {
         "tree_data": tree_data,
-        "is_v2_nodes": is_v2_nodes,
-        "is_v1_tree": is_v1_tree,
         "external_protos": external_protos,
         "prototypes": prototypes,
         "redirects": redirects,
@@ -1164,13 +1126,13 @@ def validate_bundle(
     max_children: int = 6,
     external_protos: bool = False,
 ) -> dict[str, Any]:
-    """Validate v2 recursive `nodes[]` or legacy v1 `tree[]` with hard integrity checks:
+    """Validate v2 recursive `nodes[]` bundle with hard integrity checks:
 
     - Pure recursive tree separation (internal `children` vs leaf `prototype_ids`)
-    - World isolation: every prototype in v2 has `world`, and every leaf's prototypes share 1 world
+    - World isolation: every prototype has `world`, and every leaf's prototypes share 1 world
     - Zero same-book self-merge: no prototype contains the same `sample_id` twice
     - Redirect integrity: no cycles, no active source, valid final targets
-    - 1:1 coverage across raw_stories / links (or member_uids) / tree leaves / samples
+    - 1:1 coverage across raw_stories / links / tree leaves / samples
     - Recursive blacklist scan for forbidden privacy & slop keys
     """
     errors: list[str] = []
@@ -1182,15 +1144,10 @@ def validate_bundle(
         links = tree_data["links"]
 
     has_nodes = "nodes" in tree_data and tree_data["nodes"] is not None
-    has_legacy_tree = "tree" in tree_data and tree_data["tree"] is not None
-    if has_nodes and has_legacy_tree:
-        errors.append("Ambiguous tree document: contains both 'nodes' and 'tree'")
-        return {"ok": False, "errors": errors}
-    if not has_nodes and not has_legacy_tree:
-        errors.append("Tree document must contain 'nodes' (v2) or 'tree' (v1)")
+    if not has_nodes:
+        errors.append("Tree document must contain 'nodes'")
         return {"ok": False, "errors": errors}
 
-    schema_mode = "v2" if has_nodes else "v1"
     if not isinstance(prototypes, list) or not prototypes:
         errors.append("prototypes must be a non-empty list")
         return {"ok": False, "errors": errors}
@@ -1201,8 +1158,6 @@ def validate_bundle(
     # 1. Validate prototypes
     proto_ids: list[str] = []
     proto_by_id: dict[str, dict[str, Any]] = {}
-    any_proto_has_world = False
-    v1_member_uids: list[str] = []
     for p in prototypes:
         if not isinstance(p, dict):
             errors.append("prototype entry must be an object")
@@ -1216,9 +1171,7 @@ def validate_bundle(
         proto_by_id[pid] = p
 
         world = str(p.get("world") or "").strip()
-        if world:
-            any_proto_has_world = True
-        elif schema_mode == "v2":
+        if not world:
             errors.append(f"{pid}: missing world")
 
         if not str(p.get("title") or "").strip():
@@ -1231,12 +1184,6 @@ def validate_bundle(
             not isinstance(variants, list) or not all(isinstance(v, str) and v.strip() for v in variants)
         ):
             errors.append(f"{pid}: variants must be a list of non-empty strings")
-
-        if "member_uids" in p and p["member_uids"] is not None:
-            if not isinstance(p["member_uids"], list):
-                errors.append(f"{pid}: member_uids must be a list")
-            else:
-                v1_member_uids.extend(p["member_uids"])
 
     dup_pids = [k for k, v in Counter(proto_ids).items() if v > 1]
     if dup_pids:
@@ -1258,23 +1205,15 @@ def validate_bundle(
             errors.append(str(exc))
 
     # 3. Validate tree nodes & capacity diagnostics
-    if has_nodes:
-        raw_nodes = tree_data["nodes"]
-        if not isinstance(raw_nodes, list) or not raw_nodes:
-            errors.append("nodes must be a non-empty list")
-            return {"ok": False, "errors": errors}
-        nodes_to_walk = raw_nodes
-    else:
-        raw_legacy = tree_data["tree"]
-        if not isinstance(raw_legacy, list) or not raw_legacy:
-            errors.append("tree must be a non-empty list")
-            return {"ok": False, "errors": errors}
-        nodes_to_walk = _normalize_legacy_tree(raw_legacy, errors)
+    raw_nodes = tree_data["nodes"]
+    if not isinstance(raw_nodes, list) or not raw_nodes:
+        errors.append("nodes must be a non-empty list")
+        return {"ok": False, "errors": errors}
 
     overloaded_leaves: list[dict[str, Any]] = []
     overloaded_branches: list[dict[str, Any]] = []
     tree_pids, pid_to_path, leaves, max_depth, branch_count = walk_tree(
-        nodes_to_walk,
+        raw_nodes,
         errors,
         overloaded_leaves,
         overloaded_branches,
@@ -1291,30 +1230,29 @@ def validate_bundle(
     if unknown_in_tree:
         errors.append(f"tree references unknown prototype ids: {unknown_in_tree}")
 
-    # 4. World isolation check per leaf (mandatory in v2, and enforced in v1 whenever world is present)
-    if schema_mode == "v2" or any_proto_has_world:
-        for leaf in leaves:
-            worlds_in_leaf: set[str] = set()
-            missing_world_pids: list[str] = []
-            for pid in leaf["prototype_ids"]:
-                p = proto_by_id.get(pid)
-                if p is None:
-                    continue
-                w = str(p.get("world") or "").strip()
-                if w:
-                    worlds_in_leaf.add(w)
-                else:
-                    missing_world_pids.append(pid)
-            if len(worlds_in_leaf) > 1:
-                errors.append(
-                    f"Leaf '{leaf['id']}' ({leaf['name']}) mixes multiple worlds: {sorted(worlds_in_leaf)}"
-                )
-            elif worlds_in_leaf and missing_world_pids:
-                errors.append(
-                    f"Leaf '{leaf['id']}' ({leaf['name']}) mixes world {sorted(worlds_in_leaf)} with missing world on {missing_world_pids}"
-                )
+    # 4. World isolation check per leaf
+    for leaf in leaves:
+        worlds_in_leaf: set[str] = set()
+        missing_world_pids: list[str] = []
+        for pid in leaf["prototype_ids"]:
+            p = proto_by_id.get(pid)
+            if p is None:
+                continue
+            w = str(p.get("world") or "").strip()
+            if w:
+                worlds_in_leaf.add(w)
+            else:
+                missing_world_pids.append(pid)
+        if len(worlds_in_leaf) > 1:
+            errors.append(
+                f"Leaf '{leaf['id']}' ({leaf['name']}) mixes multiple worlds: {sorted(worlds_in_leaf)}"
+            )
+        elif worlds_in_leaf and missing_world_pids:
+            errors.append(
+                f"Leaf '{leaf['id']}' ({leaf['name']}) mixes world {sorted(worlds_in_leaf)} with missing world on {missing_world_pids}"
+            )
 
-    # 5. Validate links / member_uids & zero same-book self-merge per prototype
+    # 5. Validate links & zero same-book self-merge per prototype
     raw_by_uid: dict[str, dict[str, Any]] = {}
     if raw_stories is not None:
         raw_uid_list = [u["uid"] for u in raw_stories if isinstance(u, dict) and "uid" in u]
@@ -1323,27 +1261,11 @@ def validate_bundle(
             errors.append(f"duplicate raw_stories uids: {dup_raw[:10]}")
         raw_by_uid = {u["uid"]: u for u in raw_stories if isinstance(u, dict) and "uid" in u}
 
-    effective_links: list[dict[str, Any]] | None = links
-    if effective_links is None and raw_stories is not None and v1_member_uids:
-        # Derive effective links from v1 prototypes[].member_uids
-        effective_links = []
-        for p in prototypes:
-            pid = str(p.get("id") or p.get("_id") or "").strip()
-            for uid in p.get("member_uids") or []:
-                raw_u = raw_by_uid.get(uid)
-                effective_links.append(
-                    {
-                        "uid": uid,
-                        "sample_id": raw_u["sample_id"] if raw_u else None,
-                        "proto_id": pid,
-                    }
-                )
-
     linked_protos: set[str] = set()
     proto_sample_counts: dict[str, Counter[str]] = defaultdict(Counter)
 
-    if effective_links is not None:
-        link_uids = [lk.get("uid") for lk in effective_links if isinstance(lk, dict)]
+    if links is not None:
+        link_uids = [lk.get("uid") for lk in links if isinstance(lk, dict)]
         dup_links = [k for k, v in Counter(link_uids).items() if v > 1]
         if dup_links:
             errors.append(f"duplicate link uids: {dup_links[:10]}")
@@ -1354,11 +1276,11 @@ def validate_bundle(
             missing_uids = sorted(raw_uid_set - link_uid_set)
             unknown_uids = sorted(link_uid_set - raw_uid_set)
             if missing_uids:
-                errors.append(f"raw units missing from links/prototypes: {missing_uids[:10]}")
+                errors.append(f"raw units missing from links: {missing_uids[:10]}")
             if unknown_uids:
-                errors.append(f"links/prototypes reference unknown raw uids: {unknown_uids[:10]}")
+                errors.append(f"links reference unknown raw uids: {unknown_uids[:10]}")
 
-        for lk in effective_links:
+        for lk in links:
             if not isinstance(lk, dict):
                 errors.append("link entry must be an object")
                 continue
@@ -1398,8 +1320,9 @@ def validate_bundle(
             if orphan_protos:
                 errors.append(f"prototypes missing from tree: {orphan_protos}")
     else:
-        # Pure tree check (no links/raw passed)
-        if not external_protos:
+        if raw_stories is not None:
+            errors.append("links are required when raw_stories are provided")
+        elif not external_protos:
             missing_from_tree = sorted(proto_id_set - tree_pid_set)
             if missing_from_tree:
                 errors.append(f"prototypes missing from tree: {missing_from_tree}")
@@ -1416,8 +1339,8 @@ def validate_bundle(
             for u in raw_stories:
                 if u.get("sample_id") not in sample_id_set:
                     errors.append(f"raw unit '{u.get('uid')}' references unknown sample_id '{u.get('sample_id')}'")
-        if effective_links is not None:
-            for lk in effective_links:
+        if links is not None:
+            for lk in links:
                 if lk.get("sample_id") and lk["sample_id"] not in sample_id_set:
                     errors.append(f"link '{lk.get('uid')}' references unknown sample_id '{lk.get('sample_id')}'")
 
@@ -1437,41 +1360,21 @@ def validate_bundle(
         if sample_id_set
         else (len({u["sample_id"] for u in raw_stories}) if raw_stories else 0)
     )
-    active_proto_count = len(linked_protos) if effective_links is not None else len(tree_pid_set)
+    active_proto_count = len(linked_protos) if links is not None else len(tree_pid_set)
 
-    result: dict[str, Any] = {
+    return {
         "ok": len(errors) == 0,
-        "schema_mode": schema_mode,
+        "schema_mode": "v2",
         "errors": errors,
         "prototype_count": active_proto_count,
         "raw_units_count": len(raw_stories) if raw_stories is not None else 0,
         "books_count": books_count,
         "tree_depth": max_depth,
-        "branch_count": branch_count if schema_mode == "v2" else len(tree_data["tree"]),
+        "branch_count": branch_count,
         "leaf_count": len(leaves),
         "overloaded_leaves": overloaded_leaves,
         "overloaded_branches": overloaded_branches,
     }
-    if schema_mode == "v1":
-        result["sub_branch_count"] = len(leaves)
-        result["overloaded_sub_branches"] = overloaded_leaves
-        result["overloaded_main_branches"] = overloaded_branches
-    return result
-
-
-def validate_tree_structure(
-    tree_data: dict[str, Any],
-    raw_units: list[dict[str, Any]] | None = None,
-    max_sub_size: int = 10,
-    max_branch_children: int = 6,
-) -> dict[str, Any]:
-    """Backward-compatible wrapper around `validate_bundle`."""
-    return validate_bundle(
-        tree_data=tree_data,
-        raw_stories=raw_units,
-        max_leaf=max_sub_size,
-        max_children=max_branch_children,
-    )
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
@@ -1650,7 +1553,6 @@ def _infer_track_meta(
     name = (
         args_meta.get("track_name")
         or meta_block.get("name")
-        or tree_data.get("root_title")
         or track_id
     )
     track_code = args_meta.get("track_code") or meta_block.get("track_code") or ""
@@ -1710,18 +1612,13 @@ def render_from_records(
     if not check["ok"]:
         raise ValueError(json.dumps(check, ensure_ascii=False, indent=2))
 
-    schema_mode = check["schema_mode"]
     raw_by_uid = {u["uid"]: u for u in raw_stories}
     proto_by_id = {(p.get("id") or p.get("_id")): p for p in prototypes}
     sample_by_id = {
         str(s.get("sample_id") or s.get("_id")): s for s in (samples or [])
     }
 
-    if schema_mode == "v2":
-        nodes = tree_data["nodes"]
-    else:
-        tmp_errs: list[str] = []
-        nodes = _normalize_legacy_tree(tree_data["tree"], tmp_errs)
+    nodes = tree_data["nodes"]
 
     ol: list[dict[str, Any]] = []
     ob: list[dict[str, Any]] = []
@@ -1729,18 +1626,7 @@ def render_from_records(
         nodes, [], ol, ob, max_leaf=max_leaf, max_children=max_children
     )
 
-    # Resolve effective links
-    if links is None:
-        effective_links: list[dict[str, Any]] = []
-        for p in prototypes:
-            pid = p.get("id") or p.get("_id")
-            for uid in p.get("member_uids") or []:
-                u = raw_by_uid[uid]
-                effective_links.append(
-                    {"uid": uid, "sample_id": u["sample_id"], "proto_id": pid}
-                )
-    else:
-        effective_links = links
+    effective_links = links or []
 
     book_to_protos: dict[str, set[str]] = defaultdict(set)
     proto_to_books: dict[str, set[str]] = defaultdict(set)
@@ -1822,34 +1708,20 @@ def render_from_records(
         other_tracks = sorted(
             t for t in ((proto_all_tracks or {}).get(pid, set()) | proto_to_tracks[pid]) if t != track_id
         )
-        if schema_mode == "v2":
-            p_entry: dict[str, Any] = {
-                "id": pid,
-                "world": world,
-                "title": p["title"],
-                "story": p["story"],
-                "variants": p.get("variants") or [],
-                "branch_path": path_arr,
-                "book_count": bc,
-                "book_rate": round(bc / max(1, n_books), 3),
-                "platform_dist": dict(proto_to_plats[pid]),
-                "bucket_dist": dict(proto_to_buckets[pid]),
-                "other_tracks": other_tracks,
-                "co_occurs_with": neighbors[pid],
-            }
-        else:
-            p_entry = {
-                "id": pid,
-                "world": world,
-                "title": p["title"],
-                "story": p["story"],
-                "variants": p.get("variants") or [],
-                "tracks": sorted(proto_to_tracks[pid]),
-                "book_count": bc,
-                "book_rate": round(bc / max(1, n_books), 3),
-                "buckets": dict(proto_to_buckets[pid]),
-                "co_occurs_with": neighbors[pid],
-            }
+        p_entry: dict[str, Any] = {
+            "id": pid,
+            "world": world,
+            "title": p["title"],
+            "story": p["story"],
+            "variants": p.get("variants") or [],
+            "branch_path": path_arr,
+            "book_count": bc,
+            "book_rate": round(bc / max(1, n_books), 3),
+            "platform_dist": dict(proto_to_plats[pid]),
+            "bucket_dist": dict(proto_to_buckets[pid]),
+            "other_tracks": other_tracks,
+            "co_occurs_with": neighbors[pid],
+        }
         if proto_to_bands[pid]:
             p_entry["chapter_bands"] = ordered_fixed_dict(dict(proto_to_bands[pid]), CHAPTER_BAND_ORDER)
         if proto_to_deciles[pid]:
@@ -1869,83 +1741,51 @@ def render_from_records(
 
     compression_ratio = round(1 - len(active_pids) / max(1, len(raw_stories)), 3)
 
-    if schema_mode == "v2":
-        meta_obj: dict[str, Any] = {
-            "track_id": track_id,
-            "track_code": tax["track_code"],
-            "name": tax["name"],
-            "mode": tax["mode"],
-            "slug": tax["slug"],
-            "books_count": n_books,
-            "platform_mix": dict(plat_mix),
-            "bucket_mix": dict(bkt_mix),
-            "world_mix": world_mix,
-            "world_book_mix": world_book_mix,
-            "graph_thresholds": {"min_co_books": eff_min_co, "top_k": top_k},
-            "updated_at": tax["updated_at"],
-        }
-        if tax.get("oh_story_pack"):
-            meta_obj["oh_story_pack"] = tax["oh_story_pack"]
-        if chapter_bands_summary:
-            meta_obj["chapter_bands"] = chapter_bands_summary
-        if progress_deciles_summary:
-            meta_obj["progress_deciles"] = progress_deciles_summary
+    meta_obj: dict[str, Any] = {
+        "track_id": track_id,
+        "track_code": tax["track_code"],
+        "name": tax["name"],
+        "mode": tax["mode"],
+        "slug": tax["slug"],
+        "books_count": n_books,
+        "platform_mix": dict(plat_mix),
+        "bucket_mix": dict(bkt_mix),
+        "world_mix": world_mix,
+        "world_book_mix": world_book_mix,
+        "graph_thresholds": {"min_co_books": eff_min_co, "top_k": top_k},
+        "updated_at": tax["updated_at"],
+    }
+    if tax.get("oh_story_pack"):
+        meta_obj["oh_story_pack"] = tax["oh_story_pack"]
+    if chapter_bands_summary:
+        meta_obj["chapter_bands"] = chapter_bands_summary
+    if progress_deciles_summary:
+        meta_obj["progress_deciles"] = progress_deciles_summary
 
-        summary_obj: dict[str, Any] = {
-            "books_count": n_books,
-            "raw_units": len(raw_stories),
-            "prototypes": len(active_pids),
-            "compression_ratio": compression_ratio,
-            "tree_depth": tree_depth,
-            "branch_count": branch_count,
-            "leaf_count": len(leaves),
-            "convergence": convergence,
-        }
-        if chapter_bands_summary:
-            summary_obj["chapter_bands"] = chapter_bands_summary
-        if progress_deciles_summary:
-            summary_obj["progress_deciles"] = progress_deciles_summary
+    summary_obj: dict[str, Any] = {
+        "books_count": n_books,
+        "raw_units": len(raw_stories),
+        "prototypes": len(active_pids),
+        "compression_ratio": compression_ratio,
+        "tree_depth": tree_depth,
+        "branch_count": branch_count,
+        "leaf_count": len(leaves),
+        "convergence": convergence,
+    }
+    if chapter_bands_summary:
+        summary_obj["chapter_bands"] = chapter_bands_summary
+    if progress_deciles_summary:
+        summary_obj["progress_deciles"] = progress_deciles_summary
 
-        public_doc: dict[str, Any] = {
-            "schema_version": "2.0",
-            "meta": meta_obj,
-            "summary": summary_obj,
-            "tree": nodes,
-            "redirects": redirects,
-            "prototypes": protos_out,
-            "co_occurrence_edges": edges[:max_edges],
-        }
-    else:
-        # v1 backward-compatible JSON structure enriched with v2 stats
-        avg_curve = {str(pt["books"]): pt["avg_prototypes"] for pt in convergence}
-        deltas = {str(pt["books"]): pt["marginal_new"] for pt in convergence}
-        summary_v1: dict[str, Any] = {
-            "books_count": n_books,
-            "raw_units_count": len(raw_stories),
-            "prototype_count": len(active_pids),
-            "compression_ratio": compression_ratio,
-            "main_branches": len(tree_data["tree"]),
-            "sub_branches": len(leaves),
-            "world_mix": world_mix,
-            "world_book_mix": world_book_mix,
-            "graph_thresholds": {"min_co_books": eff_min_co, "top_k": top_k},
-            "convergence_curve": avg_curve,
-            "marginal_new": deltas,
-            "convergence": convergence,
-        }
-        if chapter_bands_summary:
-            summary_v1["chapter_bands"] = chapter_bands_summary
-        if progress_deciles_summary:
-            summary_v1["progress_deciles"] = progress_deciles_summary
-
-        public_doc = {
-            "root_title": tree_data.get("root_title", tax["name"] or "故事原型树"),
-            "summary": summary_v1,
-            "tree": tree_data["tree"],
-            "redirects": redirects,
-            "prototypes": protos_out,
-            "co_occurrence_edges": edges[:max_edges],
-        }
+    public_doc: dict[str, Any] = {
+        "schema_version": "2.0",
+        "meta": meta_obj,
+        "summary": summary_obj,
+        "tree": nodes,
+        "redirects": redirects,
+        "prototypes": protos_out,
+        "co_occurrence_edges": edges[:max_edges],
+    }
 
     # Final anti-leak / anti-slop guard before writing any public artifact
     pub_errors: list[str] = []
@@ -1985,11 +1825,7 @@ def render_from_records(
         if plat_mix
         else ""
     )
-    title_str = (
-        f"{tax['name']} · 故事原型树（实测 {n_books} 篇）"
-        if schema_mode == "v2"
-        else str(tree_data.get("root_title", tax["name"] or "故事原型树"))
-    )
+    title_str = f"{tax['name']} · 故事原型树（实测 {n_books} 篇）"
     md: list[str] = [
         f"# {title_str}",
         "",
@@ -2095,7 +1931,7 @@ def render_from_records(
 
     summary_res: dict[str, Any] = {
         "ok": True,
-        "schema_mode": schema_mode,
+        "schema_mode": "v2",
         "books_count": n_books,
         "raw_units": len(raw_stories),
         "prototypes": len(active_pids),
@@ -2110,8 +1946,6 @@ def render_from_records(
     }
     if min_json_path is not None:
         summary_res["min_json"] = str(min_json_path)
-    if schema_mode == "v1":
-        summary_res["overloaded_sub_branches"] = ol
     return summary_res
 
 
@@ -2379,7 +2213,7 @@ def cmd_mongo_commit(args: argparse.Namespace) -> int:
         db.prototypes.delete_one({"_id": old_id})
 
     # 7. Track tree & taxonomy
-    nodes = tree_data["nodes"] if "nodes" in tree_data else _normalize_legacy_tree(tree_data["tree"], [])
+    nodes = tree_data["nodes"]
     db.track_trees.update_one(
         {"_id": track_id},
         {
@@ -2609,17 +2443,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 5. verify
     p_verify = sub.add_parser(
-        "verify", help="Validate v2 recursive nodes[] or v1 tree[], world isolation, redirects, links & forbidden keys"
+        "verify", help="Validate v2 recursive nodes[], world isolation, redirects, links & forbidden keys"
     )
-    p_verify.add_argument("--tree", required=True, help="Path to v2 tree/clustering JSON or v1 tree.json")
-    p_verify.add_argument("--raw", nargs="+", default=None, help="One or more raw_stories.json / raw.json files")
+    p_verify.add_argument("--tree", required=True, help="Path to v2 tree/clustering JSON")
+    p_verify.add_argument("--raw", nargs="+", default=None, help="One or more raw_stories.json files")
     p_verify.add_argument("--prototypes", default="", help="Optional separate prototypes.json file")
     p_verify.add_argument("--redirects", default="", help="Optional separate redirects.json file")
     p_verify.add_argument("--links", nargs="+", default=None, help="Optional one or more links.json files")
     p_verify.add_argument("--samples", nargs="+", default=None, help="Optional anonymous samples.json files")
     p_verify.add_argument("--manifest", nargs="+", default=None, help="Optional private manifest.json files (anonymized)")
-    p_verify.add_argument("--max-leaf", "--max-sub-size", dest="max_leaf", type=int, default=10)
-    p_verify.add_argument("--max-children", "--max-branch-children", dest="max_children", type=int, default=6)
+    p_verify.add_argument("--max-leaf", type=int, default=10)
+    p_verify.add_argument("--max-children", type=int, default=6)
     p_verify.set_defaults(func=cmd_verify)
 
     # 6. render
@@ -2649,8 +2483,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_render.add_argument("--min-co-books", type=int, default=0, help="0 = dynamic max(2, ceil(n*0.005))")
     p_render.add_argument("--top-k", type=int, default=8)
     p_render.add_argument("--max-edges", type=int, default=120)
-    p_render.add_argument("--max-leaf", "--max-sub-size", dest="max_leaf", type=int, default=10)
-    p_render.add_argument("--max-children", "--max-branch-children", dest="max_children", type=int, default=6)
+    p_render.add_argument("--max-leaf", type=int, default=10)
+    p_render.add_argument("--max-children", type=int, default=6)
     p_render.set_defaults(func=cmd_render)
 
     # 7. mongo-init (lazy pymongo)

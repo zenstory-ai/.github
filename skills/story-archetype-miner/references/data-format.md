@@ -27,7 +27,7 @@
 
 - 树由任意深度的递归 `nodes[]` 组成：内部节点只含 `id`、`name`、`children`（非空数组）；叶子节点只含 `id`、`name`、`prototype_ids`（非空字符串数组）。严禁在同一节点混装 `children` 与 `prototype_ids`，也不锁死两层上限。
 - 脚本支持**分离式**（`--tree tree.json --prototypes prototypes.json --redirects redirects.json --links b0001/links.json b0002/links.json`）与**单文件合集式**（`clustering.json` 内含 `nodes`、`prototypes`、`links`、`redirects`，直接传给 `--tree`）。
-- 每条原型在 v2 中必须包含 `world`（常用标准世界观顺序：`现代`、`古风`、`仙侠玄幻`、`末世系统`、`兽世异族`、`科幻怪谈`），同一叶子下的全部原型 `world` 必须一致。
+- 每条原型必须包含 `world`（常用标准世界观顺序：`现代`、`古风`、`仙侠玄幻`、`末世系统`、`兽世异族`、`科幻怪谈`），同一叶子下的全部原型 `world` 必须一致。
 
 ```json
 {
@@ -80,8 +80,6 @@
   ]
 }
 ```
-
-向后兼容说明：旧版 v1 `tree.json`（使用 `root_title`、两层 `tree[]` 含 `branch_id` / `sub_id`，原型内嵌 `member_uids`）仍可被 `verify` 与 `render` 自动识别并校验渲染。
 
 ### 2. 匿名样本维表 `samples.json` 与禁止公开的黑名单字段
 
@@ -257,7 +255,7 @@
 
 ## 四、私有幂等账本 `.private/ledger.json`（严禁入公开仓）
 
-使用 `platform:book_id` 复合键防同号冲突，用 `fingerprints`（书名与作者的 SHA-1 摘要）防跨平台搬运重复抽样，用 `chapters_read` 数组记录长篇已读章段以便 `--continue-long` 分段续读（向后兼容旧版纯 `book_id` 键）：
+使用 `platform:book_id` 复合键防同号冲突，用 `fingerprints`（书名与作者的 SHA-1 摘要）防跨平台搬运重复抽样，用 `chapters_read` 数组记录长篇已读章段以便 `--continue-long` 分段续读：
 
 ```json
 {
