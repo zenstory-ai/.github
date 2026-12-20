@@ -386,6 +386,12 @@ class SourceReleaseTests(unittest.TestCase):
             r.publish_release(api, self.policy, self.sha, "v1.2.3", out)
         self.assertTrue(all(len(x.args) < 2 or x.args[1] != "POST" for x in api.request.call_args_list))
 
+    def test_public_skills_accepts_oh_story_rename_target(self):
+        for repo in ("zenstory-ai/oh-story-claudecode", "zenstory-ai/oh-story"):
+            policy = dict(self.policy, repository=repo)
+            with self.subTest(repo=repo):
+                self.assertEqual("1.2.3", r.check_contract(self.root, policy, self.sha, "v1.2.3"))
+
 
 if __name__ == "__main__":
     unittest.main()

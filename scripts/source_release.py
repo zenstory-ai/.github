@@ -24,8 +24,9 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 PUBLIC_SKILLS = {
-    "zenstory-ai/oh-story-claudecode", "zenstory-ai/drama-skills",
-    "zenstory-ai/novel-to-game", "zenstory-ai/video-recap-skills",
+    "zenstory-ai/oh-story-claudecode", "zenstory-ai/oh-story",
+    "zenstory-ai/drama-skills", "zenstory-ai/novel-to-game",
+    "zenstory-ai/video-recap-skills",
 }
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z")
