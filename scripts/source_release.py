@@ -24,7 +24,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 PUBLIC_SKILLS = {
-    "zenstory-ai/oh-story-claudecode", "zenstory-ai/oh-story",
+    "zenstory-ai/oh-story",
     "zenstory-ai/drama-skills", "zenstory-ai/novel-to-game",
     "zenstory-ai/video-recap-skills",
 }

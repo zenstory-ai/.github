@@ -1,6 +1,6 @@
 # Public skill source-release contract
 
-Applies only to `oh-story-claudecode`, `drama-skills`, `novel-to-game`, and
+Applies only to `oh-story`, `drama-skills`, `novel-to-game`, and
 `video-recap-skills`. Private repositories are excluded. DSH and the ZenStory npm
 CLI keep native npm workflows; hosting keeps its own provider contract.
 
