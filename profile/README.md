@@ -18,7 +18,7 @@ Pick a project based on your starting material and what you want to make. Skill 
 | I want to… · 我想要… | Start here · 从这里开始 | Format · 形态 |
 | --- | --- | --- |
 | Write and organize novels or short dramas through conversation<br>在可视化工作台中对话写小说与短剧 | [**ZenStory**](https://zenstory.ai/workbench) · [中文](https://zenstory.ai/zh/workbench) · [source](https://github.com/zenstory-ai/zenstory) | Web workbench |
-| Research, outline, draft, revise, and create covers with an agent<br>用 Agent 完成长短篇网文全流程 | [**Oh Story**](https://zenstory.ai/oh-story) · [中文](https://zenstory.ai/zh/oh-story) · [source](https://github.com/zenstory-ai/oh-story-claudecode) | Agent skill pack |
+| Research, outline, draft, revise, and create covers with an agent<br>用 Agent 完成长短篇网文全流程 | [**Oh Story**](https://zenstory.ai/oh-story) · [中文](https://zenstory.ai/zh/oh-story) · [source](https://github.com/zenstory-ai/oh-story) | Agent skill pack |
 | Produce short dramas or motion comics<br>创作短剧与漫剧 | [**Drama Skills**](https://zenstory.ai/drama-skills) · [中文](https://zenstory.ai/zh/drama-skills) · [source](https://github.com/zenstory-ai/drama-skills) | Production skill suite |
 | Use visual workbenches for novels, short dramas, games, and video recaps in DeepSeek Harness<br>在 DeepSeek Harness 中用可视化工作台做小说、短剧、游戏与视频解说 | [**Oh Story DSH**](https://zenstory.ai/dsh) · [中文](https://zenstory.ai/zh/dsh) · [source](https://github.com/zenstory-ai/oh-story-dsh) | Community DSH plugin |
 | Turn a novel into a playable game<br>把小说改编成可玩游戏 | [**Novel to Game**](https://zenstory.ai/novel-to-game) · [中文](https://zenstory.ai/zh/novel-to-game) · [source](https://github.com/zenstory-ai/novel-to-game) | Adaptation skill pack |

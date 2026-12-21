@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "repositories": [
     {
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "classification": "canonical-public",
       "callerWorkflow": ".github/workflows/publish-clawhub.yml",
       "manifestPath": ".clawhub/publish.json",
-      "manifestUrl": "https://raw.githubusercontent.com/zenstory-ai/oh-story-claudecode/main/.clawhub/publish.json"
+      "manifestUrl": "https://raw.githubusercontent.com/zenstory-ai/oh-story/main/.clawhub/publish.json"
     },
     {
       "repository": "zenstory-ai/drama-skills",
@@ -172,73 +172,73 @@
     {
       "publisher": "worldwonderer",
       "slug": "story",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story"
     },
     {
       "publisher": "worldwonderer",
       "slug": "story-cover",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story-cover"
     },
     {
       "publisher": "worldwonderer",
       "slug": "story-deslop",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story-deslop"
     },
     {
       "publisher": "worldwonderer",
       "slug": "story-import",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story-import"
     },
     {
       "publisher": "worldwonderer",
       "slug": "story-long-analyze",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story-long-analyze"
     },
     {
       "publisher": "worldwonderer",
       "slug": "story-long-scan",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story-long-scan"
     },
     {
       "publisher": "worldwonderer",
       "slug": "story-long-write",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story-long-write"
     },
     {
       "publisher": "worldwonderer",
       "slug": "story-review",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story-review"
     },
     {
       "publisher": "worldwonderer",
       "slug": "story-setup",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story-setup"
     },
     {
       "publisher": "worldwonderer",
       "slug": "story-short-analyze",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story-short-analyze"
     },
     {
       "publisher": "worldwonderer",
       "slug": "story-short-scan",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story-short-scan"
     },
     {
       "publisher": "worldwonderer",
       "slug": "story-short-write",
-      "repository": "zenstory-ai/oh-story-claudecode",
+      "repository": "zenstory-ai/oh-story",
       "path": "skills/story-short-write"
     },
     {
