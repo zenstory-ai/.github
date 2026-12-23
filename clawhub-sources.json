@@ -297,12 +297,6 @@
     },
     {
       "publisher": "worldwonderer",
-      "slug": "no-black-box",
-      "repository": "zenstory-ai/.github",
-      "path": "skills/no-black-box"
-    },
-    {
-      "publisher": "worldwonderer",
       "slug": "prose-gap-polish",
       "repository": "zenstory-ai/.github",
       "path": "skills/prose-gap-polish"
