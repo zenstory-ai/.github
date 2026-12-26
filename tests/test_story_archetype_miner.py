@@ -305,6 +305,29 @@ class TestV2ValidationAndRender(unittest.TestCase):
         self.assertEqual(len(res["overloaded_branches"]), 1)
         self.assertEqual(res["overloaded_branches"][0]["id"], "W1")
 
+    def test_same_book_leaf_clumping_diagnostic(self) -> None:
+        clustering, raw_stories, samples, _ = _make_v2_bundle()
+        # In _make_v2_bundle(), P00001 and P00002 share the same leaf W1-1-1, and both B1 & B2 appear in both prototypes
+        res = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertTrue(res["ok"])
+        clump = res["same_book_leaf_clumping"]
+        self.assertEqual(clump["clumped_books"], 2)
+        self.assertEqual(clump["books_count"], 4)
+        self.assertEqual(clump["clumped_rate"], 0.5)
+        self.assertEqual(len(clump["clumped_leaves"]), 1)
+        self.assertEqual(clump["clumped_leaves"][0]["id"], "W1-1-1")
+
+        # Separate P00001 and P00002 into distinct leaves -> clumping drops to 0
+        clustering["nodes"][0]["children"][0]["children"] = [
+            {"id": "W1-1-1", "name": "急病遭弃", "prototype_ids": ["P00001"]},
+            {"id": "W1-1-2", "name": "公场清算", "prototype_ids": ["P00002"]},
+        ]
+        res2 = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertTrue(res2["ok"])
+        self.assertEqual(res2["same_book_leaf_clumping"]["clumped_books"], 0)
+        self.assertEqual(res2["same_book_leaf_clumping"]["clumped_rate"], 0.0)
+        self.assertEqual(res2["same_book_leaf_clumping"]["clumped_leaves"], [])
+
     def test_long_novel_chapter_bands_and_progress_deciles(self) -> None:
         protos = [
             {"id": f"P{i:05d}", "world": "仙侠玄幻", "title": f"长篇原型{i}", "story": f"长篇白描故事内容第{i}段"}
@@ -676,6 +699,11 @@ class _FakeCollection:
         if "_id" in filt:
             self.docs.pop(filt["_id"], None)
 
+    def delete_many(self, filt: dict):
+        to_del = [k for k, d in self.docs.items() if all(d.get(fk) == fv for fk, fv in filt.items())]
+        for k in to_del:
+            self.docs.pop(k, None)
+
 
 class _FakeDB:
     def __init__(self) -> None:
@@ -782,6 +810,80 @@ class TestMongoCommandsWithMock(unittest.TestCase):
             self.assertEqual(rc_c, 0, err_c)
             self.assertEqual(fake_db.links.docs["S01-U00001"]["sample_id"], "S01-B00001")
             self.assertEqual(fake_db.links.docs["S01-U00001"]["track_id"], "short/test-track")
+
+    def test_mongo_commit_replace_track_prunes_orphans_without_touching_other_tracks(self) -> None:
+        fake_db = _FakeDB()
+
+        class _FakeClient:
+            def __init__(self, uri, **kwargs):
+                self.uri = uri
+
+            def __getitem__(self, name: str):
+                return fake_db
+
+        fake_pymongo = mock.MagicMock()
+        fake_pymongo.MongoClient = _FakeClient
+
+        # Seed existing track A (long/demo) with P00010 (exclusive) + P00020 (shared with track B)
+        fake_db.prototypes.docs["P00010"] = {"_id": "P00010", "id": "P00010", "world": "现代", "title": "old", "story": "old"}
+        fake_db.prototypes.docs["P00020"] = {"_id": "P00020", "id": "P00020", "world": "现代", "title": "shared", "story": "shared"}
+        fake_db.links.docs["OLD-U1"] = {"_id": "OLD-U1", "uid": "OLD-U1", "sample_id": "OLD-B1", "track_id": "long/demo", "proto_id": "P00010"}
+        fake_db.links.docs["OLD-U2"] = {"_id": "OLD-U2", "uid": "OLD-U2", "sample_id": "OLD-B1", "track_id": "long/demo", "proto_id": "P00020"}
+        fake_db.links.docs["OTHER-U1"] = {"_id": "OTHER-U1", "uid": "OTHER-U1", "sample_id": "S01-B1", "track_id": "short/other", "proto_id": "P00020"}
+        fake_db.raw_stories.docs["OLD-U1"] = {"_id": "OLD-U1", "uid": "OLD-U1", "sample_id": "OLD-B1", "track_id": "long/demo"}
+        fake_db.raw_stories.docs["OTHER-U1"] = {"_id": "OTHER-U1", "uid": "OTHER-U1", "sample_id": "S01-B1", "track_id": "short/other"}
+        fake_db.samples.docs["OLD-B1"] = {"_id": "OLD-B1", "sample_id": "OLD-B1", "track_id": "long/demo"}
+        fake_db.samples.docs["S01-B1"] = {"_id": "S01-B1", "sample_id": "S01-B1", "track_id": "short/other"}
+
+        # Commit reworked long/demo using fresh P00030 with --replace-track
+        new_clustering = {
+            "schema_version": "2.0",
+            "track_id": "long/demo",
+            "redirects": {},
+            "nodes": [{"id": "W1", "name": "现代", "children": [{"id": "W1-1", "name": "新叶", "prototype_ids": ["P00030"]}]}],
+            "prototypes": [{"id": "P00030", "world": "现代", "title": "新原型", "story": "新故事主干", "variants": []}],
+            "links": [{"uid": "NEW-U1", "proto_id": "P00030"}],
+        }
+        new_raw = [{"uid": "NEW-U1", "sample_id": "NEW-B1", "track_id": "long/demo", "chapter_range": "1-3", "title": "t", "story": "s"}]
+        new_manifest = {
+            "track_id": "long/demo",
+            "batch_id": "b0002",
+            "entries": [{"sample_id": "NEW-B1", "platform": "fanqie", "book_id": "bk-new", "fingerprint": "fp-new", "track_id": "long/demo", "mode": "long", "chapters_read": "1-50"}],
+        }
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(sys.modules, {"pymongo": fake_pymongo}):
+            tmp = Path(td)
+            tool.write_json(tmp / "clustering.json", new_clustering)
+            tool.write_json(tmp / "raw.json", new_raw)
+            tool.write_json(tmp / "manifest.json", new_manifest)
+            rc, out, err = _run_cli([
+                "mongo-commit",
+                "--tree", str(tmp / "clustering.json"),
+                "--raw", str(tmp / "raw.json"),
+                "--manifest", str(tmp / "manifest.json"),
+                "--track-id", "long/demo",
+                "--track-code", "L99",
+                "--track-name", "演示长篇",
+                "--mode", "long",
+                "--slug", "demo",
+                "--replace-track",
+            ])
+            self.assertEqual(rc, 0, err)
+            res = json.loads(out)
+            self.assertTrue(res["replaced_track"])
+            self.assertEqual(res["orphans_pruned"], 1)
+            # Exclusive old prototype P00010 pruned; shared P00020 & new P00030 preserved!
+            self.assertNotIn("P00010", fake_db.prototypes.docs)
+            self.assertIn("P00020", fake_db.prototypes.docs)
+            self.assertIn("P00030", fake_db.prototypes.docs)
+            # Old track links/raw/samples wiped; other track completely untouched!
+            self.assertNotIn("OLD-U1", fake_db.links.docs)
+            self.assertNotIn("OLD-U1", fake_db.raw_stories.docs)
+            self.assertNotIn("OLD-B1", fake_db.samples.docs)
+            self.assertIn("OTHER-U1", fake_db.links.docs)
+            self.assertIn("OTHER-U1", fake_db.raw_stories.docs)
+            self.assertIn("S01-B1", fake_db.samples.docs)
+            self.assertIn("NEW-U1", fake_db.links.docs)
 
 
 if __name__ == "__main__":

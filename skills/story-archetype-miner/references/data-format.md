@@ -28,6 +28,7 @@
 - 树由任意深度的递归 `nodes[]` 组成：内部节点只含 `id`、`name`、`children`（非空数组）；叶子节点只含 `id`、`name`、`prototype_ids`（非空字符串数组）。严禁在同一节点混装 `children` 与 `prototype_ids`，也不锁死两层上限。
 - 脚本支持**分离式**（`--tree tree.json --prototypes prototypes.json --redirects redirects.json --links b0001/links.json b0002/links.json`）与**单文件合集式**（`clustering.json` 内含 `nodes`、`prototypes`、`links`、`redirects`，直接传给 `--tree`）。
 - 每条原型必须包含 `world`（常用标准世界观顺序：`现代`、`古风`、`仙侠玄幻`、`末世系统`、`兽世异族`、`科幻怪谈`），同一叶子下的全部原型 `world` 必须一致。
+- `variants` 基数约束（单赛道 `verify` 硬校验）：单书独立原型（`book_count == 1`）必须留空 `[]`；多书复现原型（`book_count >= 2`）每条变体严格 1-对-1 对应 1 本独立成员书，总数不超过 `min(book_count, 6)`。
 
 ```json
 {
@@ -229,6 +230,8 @@
 长篇模式自动生成的两个位置字段键名固定：
 - `chapter_bands`：`1-3`、`4-15`、`16-50`、`51-150`、`151+`
 - `progress_deciles`：`0-10%`、`10-20%`、…、`90-100%`
+
+> **长篇严并样本说明**：长篇前 50 章设定与玩法发散，在严格机制级零拉郎配归并下，50 本样本量中 `co_occurrence_edges` 为空或仅 1–5 条属正常现象；严禁为凑共现边而放宽合并标准或捏造关联。
 
 ---
 

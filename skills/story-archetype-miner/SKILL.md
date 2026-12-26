@@ -108,10 +108,10 @@ license: MIT
 
 在校验入库与渲染前，另起未参与抽取和归并的独立复核视角（或只读复核子代理），通过直接阅读核查以下四项（严禁改用正则或词表脚本代替人工阅读复核）：
 
-1. **白话自然度**：逐条抽查（短篇首批建议全量或按世界观高比例抽读），凡出现顿号清单体、电报压缩腔、四字书面词连堆、`story` 多案并举综述腔（「有人……有人……也有……」「无论是……还是……」「或者……或者……」），或 `variants` 出现多书拼盘与「一本里 / 另一本里」书评腔，按 `Pxxxxx` 点名打回重写。
+1. **白话自然度与语域纯净**：逐条抽查（短篇首批建议全量或按世界观高比例抽读），凡出现顿号清单体、电报压缩腔、四字书面词连堆、`story` 多案并举综述腔（「有人……有人……也有……」「无论是……还是……」「或者……或者……」），`variants` 出现多书拼盘、「一本里 / 另一本里」书评腔或缺失主语的残句，以及古风/仙侠等世界观混入现代网络词或职场术语（如「硬刚 / 秒杀 / 抄底 / 破纪录 / 入职 / 乌龙 / 不在场证明」），按 `Pxxxxx` 点名打回重写。
 2. **世界观纯净度**：核查原型的 `world` 与故事实际设定一致，同一叶子内无跨世界观串戏。
 3. **脱敏与零解读**：确认无原书名、角色真名、专有功法/宗门/学院名、二次元或影视 IP 擦边专名、单书碎数字与错别字，无原文原句、二手分析或写作建议。
-4. **归属闭环与零拉郎配核验**：核对原始单元 `uid` 全部落入 `links`，无遗漏、无同书重复合并；并对多书原型逐条核对主 `story`、每条 `variants` 与其绑定的原始单元，凡发现核心起因或破局机制不符的成员书，按 `uid` 点名剔除独立为 `book_count == 1`、`variants == []` 的新原型，重写收窄后的母型并复检直至零误并。
+4. **归属闭环、低扎堆与多轮零拉郎配核验**：核对原始单元 `uid` 全部落入 `links`，无遗漏、无同书重复合并，并结合 `verify` 的 `same_book_leaf_clumping` 诊断控制同书同叶扎堆；对全部多书原型逐条核对主 `story`、每条 `variants` 与其绑定的原始单元，凡发现核心起因或破局机制不符的成员书，按 `uid` 点名剔除独立为 `book_count == 1`、`variants == []` 的新原型，重写收窄后的母型并对剩余多书原型二次复核，直至零拉郎配收敛。
 
 凡发现不合格条目，按编号点名打回修改，改完复检通过后再进入下一步。
 
@@ -142,14 +142,14 @@ MongoDB 命令在函数内延迟导入 `pymongo`；缺库时返回明确安装�
 # 首次建索引与可选导入赛道目录
 <PYTHON> "<SKILL_DIR>/scripts/archetype_tool.py" mongo-init --db-name archetypes --taxonomy taxonomy.json
 
-# 先全量结构校验，通过后再写入 8 集合；附 --dist-dir 可直接渲染 dist/
+# 先全量结构校验，通过后再写入 8 集合；附 --dist-dir 可直接渲染 dist/；赛道整批返工重聚时附 --replace-track 安全清理该赛道旧归属与孤儿原型（不动其他赛道）
 <PYTHON> "<SKILL_DIR>/scripts/archetype_tool.py" mongo-commit --tree work/b0001/clustering.json --raw work/b0001/raw_stories.json --manifest work/b0001/manifest.json --track-id short/zhuiqi-huozangchang --track-code S01 --track-name 追妻火葬场 --mode short --slug zhuiqi-huozangchang --dist-dir dist
 
 # 后续随时从库中重渲染指定赛道公开产物
 <PYTHON> "<SKILL_DIR>/scripts/archetype_tool.py" mongo-render --track-id short/zhuiqi-huozangchang --dist-dir dist
 ```
 
-`verify` 强制阻断六类结构错误：节点混装 `children` 与 `prototype_ids`、v2 缺 `world` 或同叶跨世界观、同原型内重复 `sample_id`（含穿透 `redirects`）、重定向环或悬空目标、`raw_stories / links / tree / samples` 覆盖不一致、以及公开数据中出现隐私或解读黑名单键。`render` 与 `mongo-render` 自动输出世界观分布（`world_mix`、`world_book_mix`）、分段自适应收敛曲线、动态剪枝共现边（`co_books / jaccard / lift`），长篇自动附带绝对章段（`chapter_bands`）与相对进度十分位（`progress_deciles`）。
+`verify` 强制阻断七类结构错误：节点混装 `children` 与 `prototype_ids`、v2 缺 `world` 或同叶跨世界观、同原型内重复 `sample_id`（含穿透 `redirects`）、单赛道 `variants` 基数越界（`book_count == 1` 非空或 `len(variants) > book_count`）、重定向环或悬空目标、`raw_stories / links / tree / samples` 覆盖不一致、以及公开数据中出现隐私或解读黑名单键；同时输出 `overloaded_leaves`、`overloaded_branches` 与 `same_book_leaf_clumping` 诊断。`render` 与 `mongo-render` 自动输出世界观分布（`world_mix`、`world_book_mix`）、分段自适应收敛曲线、动态剪枝共现边（`co_books / jaccard / lift`），长篇自动附带绝对章段（`chapter_bands`）与相对进度十分位（`progress_deciles`）。
 
 ### 第六步：定期局部调树与近义清理（Agent）
 
