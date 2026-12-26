@@ -431,6 +431,22 @@ class TestNegativeValidationGuards(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertTrue(any("Duplicate sample_id within prototype 'P00001'" in e for e in res["errors"]))
 
+    def test_reject_variants_on_standalone_prototype(self) -> None:
+        clustering, raw_stories, samples, _ = _make_v2_bundle()
+        # P00003 only has 1 member book (S01-B00004), so variants must be empty
+        clustering["prototypes"][2]["variants"] = ["单书原型不应携带变体"]
+        res = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("standalone prototype (book_count=1) must have empty variants" in e for e in res["errors"]))
+
+    def test_reject_variants_exceeding_member_book_count(self) -> None:
+        clustering, raw_stories, samples, _ = _make_v2_bundle()
+        # P00002 has 2 member books (B00001, B00002 via redirect), so 3 variants must fail
+        clustering["prototypes"][1]["variants"] = ["变体一", "变体二", "变体三"]
+        res = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("variants count (3) exceeds member book_count (2)" in e for e in res["errors"]))
+
     def test_reject_redirect_cycle(self) -> None:
         clustering, raw_stories, samples, _ = _make_v2_bundle()
         clustering["redirects"] = {"P00098": "P00099", "P00099": "P00098"}

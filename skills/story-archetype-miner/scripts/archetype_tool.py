@@ -1309,6 +1309,20 @@ def validate_bundle(
             if dup_sids:
                 errors.append(f"Duplicate sample_id within prototype '{pid}': {dup_sids}")
 
+        # Hard check (single-track bundle): variants must correspond 1-to-1 to distinct member books
+        if not external_protos:
+            for pid in sorted(linked_protos):
+                book_cnt = len(proto_sample_counts.get(pid, {}))
+                v_list = proto_by_id[pid].get("variants") or []
+                if book_cnt == 1 and len(v_list) > 0:
+                    errors.append(
+                        f"{pid}: standalone prototype (book_count=1) must have empty variants, found {len(v_list)}"
+                    )
+                elif book_cnt >= 2 and len(v_list) > book_cnt:
+                    errors.append(
+                        f"{pid}: variants count ({len(v_list)}) exceeds member book_count ({book_cnt})"
+                    )
+
         missing_in_tree = sorted(linked_protos - tree_pid_set)
         unused_in_tree = sorted(tree_pid_set - linked_protos)
         if missing_in_tree:
