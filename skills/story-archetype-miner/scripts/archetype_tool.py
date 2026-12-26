@@ -1096,7 +1096,7 @@ def load_bundle_inputs(
         for mp in manifest_paths:
             mdata = load_json(Path(mp))
             if not isinstance(mdata, dict) or not isinstance(mdata.get("entries"), list):
-                raise ValueError(f"Invalid manifest file: {mp}")
+                raise ValueError(f"Invalid manifest file (expected JSON object with 'entries' list): {mp}")
             for k in ("track_id", "track", "mode", "batch_id"):
                 if mdata.get(k) and k not in manifest_meta:
                     manifest_meta[k] = mdata[k]
@@ -2156,23 +2156,29 @@ def cmd_mongo_commit(args: argparse.Namespace) -> int:
         db.samples.update_one({"_id": s["sample_id"]}, {"$set": s}, upsert=True)
 
     # 3. Raw stories
+    raw_by_uid = {}
     for u in raw_stories:
         doc = dict(u)
         doc.setdefault("track_id", track_id)
         if batch_id:
             doc.setdefault("batch_id", batch_id)
+        raw_by_uid[u["uid"]] = doc
         db.raw_stories.update_one({"_id": u["uid"]}, {"$set": doc}, upsert=True)
 
-    # 4. Links
+    # 4. Links (fall back to raw_stories[uid].sample_id when clustering.json stores minimal {uid, proto_id} links)
     for lk in links:
+        raw_u = raw_by_uid.get(lk["uid"], {})
+        sample_id = lk.get("sample_id") or raw_u.get("sample_id")
+        if not sample_id:
+            raise ValueError(f"Link {lk['uid']} missing sample_id and not found in raw_stories")
         db.links.update_one(
             {"_id": lk["uid"]},
             {
                 "$set": {
                     "uid": lk["uid"],
-                    "sample_id": lk["sample_id"],
-                    "track_id": lk.get("track_id") or track_id,
-                    "batch_id": lk.get("batch_id") or batch_id,
+                    "sample_id": sample_id,
+                    "track_id": lk.get("track_id") or raw_u.get("track_id") or track_id,
+                    "batch_id": lk.get("batch_id") or raw_u.get("batch_id") or batch_id,
                     "proto_id": lk["proto_id"],
                 }
             },

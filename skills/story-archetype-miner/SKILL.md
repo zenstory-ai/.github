@@ -49,7 +49,7 @@ license: MIT
 | 语料形态 | 无损阅读方式 | 抽取与聚合方式 |
 |---|---|---|
 | **短篇（≤3 万字）** | `--mode short` 导出完整原文 `books/<sample_id>.txt`，一字不截 | 按 **5 本/批**并行委派子代理全文通读，每本直抽 2–3 条独立成戏、标明 `world` 的脱敏故事单元 |
-| **长篇（>3 万字 / 千章）** | 优先复用 `story-long-analyze` 已产出的 `剧情/*.md` 免重读原文；否则用 `--mode long` 或 `plan-long` 生成行号索引 `chapter_index.csv` 与 **3 章/批（≤2.5 万字）**满章计划 `plan.json` | 单书一子代理、多书并行，按行号满章通读并维护跨批剧情线表（`open` / `closed`）；读完连续区间后只通读笔记聚合已自然收口（`closed`）的完整冲突线，脱敏并保留 `chapter_range` |
+| **长篇（>3 万字 / 千章）** | 优先复用 `story-long-analyze` 已产出的 `剧情/*.md` 免重读原文；否则默认满读**前 50 章**（覆盖黄金三章、首轮副本与首卷换地图），按物理章节切为 **5 片 × 10 章**（约 2–2.5 万字/片，一字不截）或用 `plan-long` 生成行号计划 | 推荐**两段式无损 Map-Reduce**：先并行派单轮轻量读取代理通读每 10 章切片，记录按章标明 `open` / `continued_and_closed` / `closed` 的事实笔记；再由 1 个单轮汇总代理通读全 5 段笔记，跨片缝合连续冲突弧并只提纯已收口（`closed`）单元（每本 3–5 条），脱敏并保留精确 `chapter_range`（每本落盘独立断点，避免多轮串行读滚雪球消耗上下文） |
 
 ---
 
@@ -57,22 +57,24 @@ license: MIT
 
 按下面六步顺序执行，不跳步。
 
-### 第一步：幂等抽样与无损排批（脚本）
+### 第一步：纯度筛书、幂等抽样与无损排批
 
-运行 `sample` 从语料目录抽样。脚本自动对照 `--ledger` 按 `platform:book_id` 复合键与跨平台标题作者 `fingerprint` 去重，导出匿名 `samples.json` 与私有 `manifest.json`（长篇后续续读未读章段时附加 `--continue-long`）：
+平台粗分类常混杂大量跨赛道书目（长篇读错 1 本会白耗 10–15 万字）。导正文前，先导出一批候选书目元数据（书名、简介、标签），由轻量 Agent 凭阅读理解筛出纯正核心书目（严禁用关键词或正则过滤），再对核心书运行 `sample` 导出正文。
+
+脚本自动对照 `--ledger` 按 `platform:book_id` 复合键与跨平台标题作者 `fingerprint` 去重，导出匿名 `samples.json` 与私有 `manifest.json`（含 `entries[]`，长篇后续续读未读章段时附加 `--continue-long`）：
 
 ```bash
 # 短篇：导出完整原文与 5 本/批清单
 <PYTHON> "<SKILL_DIR>/scripts/archetype_tool.py" sample --corpus-dir /path/to/corpus --mode short --platform qimao --tag 追妻火葬场 --track-id short/zhuiqi-huozangchang --batch-id b0001 --limit 50 --batch-size 5 --id-prefix S01-B --ledger .private/ledger.json --out-dir work/b0001
 
-# 长篇：导出完整原文、行号索引 chapter_index.csv 与 3 章/批满章计划 plan.json
-<PYTHON> "<SKILL_DIR>/scripts/archetype_tool.py" sample --corpus-dir /path/to/long-corpus --mode long --platform qidian --category 东方玄幻 --track-id long/dongfang-xuanhuan --batch-id b0001 --chapters 1-30 --chapters-per-batch 3 --limit 10 --batch-size 5 --id-prefix L01-B --ledger .private/ledger.json --out-dir work/long-b0001
+# 长篇：导出完整前 50 章原文、行号索引 chapter_index.csv 与满章计划 plan.json
+<PYTHON> "<SKILL_DIR>/scripts/archetype_tool.py" sample --corpus-dir /path/to/long-corpus --mode long --platform qidian --category 东方玄幻 --track-id long/dongfang-xuanhuan --batch-id b0001 --chapters 1-50 --chapters-per-batch 10 --limit 50 --batch-size 5 --id-prefix L01-B --ledger .private/ledger.json --out-dir work/long-b0001
 ```
 
 单本长篇或已有 `story-long-analyze` 的 `chapter_index.csv` 可直接运行 `plan-long` 生成满章阅读计划：
 
 ```bash
-<PYTHON> "<SKILL_DIR>/scripts/archetype_tool.py" plan-long --chapter-index work/chapter_index.csv --chapters 1-30 --output work/plan.json
+<PYTHON> "<SKILL_DIR>/scripts/archetype_tool.py" plan-long --chapter-index work/chapter_index.csv --chapters 1-50 --output work/plan.json
 ```
 
 ### 第二步：分批并行通读与纯净抽取（Agent）
@@ -80,8 +82,8 @@ license: MIT
 - **短篇抽取**：将 `batches/batch-*.json`（建议 5 本/批）并行委派给子代理，每个子代理通读本批全部 `source_file` 全文，按大白话红线每本产出 2–3 条独立成戏的脱敏单元，明确标注每条单元的 `world`（跳过低俗擦边与无独立戏眼的流水账，不凑数）。
 - **长篇抽取**：
   1. 若目标书已有 `story-long-analyze` 产出的 `剧情/*.md`，直接读取其中的完整剧情单元脱敏提纯，跳过重读原文。
-  2. 否则按 `plan.json` 顺序逐批满章直读（凭 `start_line` 到 `end_line`），将每章事实与跨章剧情线表（同线沿用固定 ID，标 `open` / `closed`）写入 `batch_notes.md`。
-  3. 读完本轮连续区间后，只通读 `batch_notes.md`（不重读原文），将已收口（`closed`）的完整冲突线聚合为独立故事单元并脱敏重写，保留 `sample_id`、`world` 与 `chapter_range`（跳过未收口线与纯过渡章）。
+  2. 否则默认无损通读前 50 章（50 本即可跑出清晰收敛与章段分布），采用**两段式 Map-Reduce**：按物理章节切为 5 片 × 10 章，并行派单轮轻量读取代理产出按章标明 `open` / `continued_and_closed` / `closed` 的事实笔记；读完全 5 片后，由 1 个单轮汇总代理通读全部笔记，跨片缝合连续冲突弧并只提纯 3–5 条已自然收口（`closed`）的独立故事单元，脱敏重写并保留精确 `chapter_range`（跳过未收口线与纯过渡章）。
+  3. **单书断点与异常隔离**：每本书完成即落盘独立断点文件；若某本书正文触发内容安全过滤或实读发现串赛道，须在单书粒度捕获跳过，不连累同批并行任务，事后从候补纯正核心书补足即可。
 
 各批抽取完成后，运行 `merge-extracted` 合并为不可变批次的 `raw_stories.json`（兼容扁平数组与按书嵌套 `units` 数组；传 `--uid-prefix` 生成 `S01-U00001` 格式，省略则生成 `U0001`）：
 
@@ -108,7 +110,7 @@ license: MIT
 
 1. **白话自然度**：逐条抽查（短篇首批建议全量或按世界观高比例抽读），凡出现顿号清单体、电报压缩腔、四字书面词连堆、`story` 多案并举综述腔（「有人……有人……也有……」「无论是……还是……」「或者……或者……」），或 `variants` 出现多书拼盘与「一本里 / 另一本里」书评腔，按 `Pxxxxx` 点名打回重写。
 2. **世界观纯净度**：核查原型的 `world` 与故事实际设定一致，同一叶子内无跨世界观串戏。
-3. **脱敏与零解读**：确认无原书名、真名、专名、原文原句，无二手分析或写作建议。
+3. **脱敏与零解读**：确认无原书名、角色真名、专有功法/宗门/学院名、二次元或影视 IP 擦边专名、单书碎数字与错别字，无原文原句、二手分析或写作建议。
 4. **归属闭环**：核对原始单元 `uid` 全部落入 `links`，无遗漏、无同书重复合并。
 
 凡发现不合格条目，按编号点名打回修改，改完复检通过后再进入下一步。
