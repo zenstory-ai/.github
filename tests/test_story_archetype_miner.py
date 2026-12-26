@@ -730,6 +730,43 @@ class TestMongoCommandsWithMock(unittest.TestCase):
             self.assertTrue((dist / "tracks/short/test-track.json").exists())
             self.assertTrue((dist / "reports/short/test-track.md").exists())
 
+    def test_mongo_commit_resolves_sample_id_from_raw_stories_for_minimal_links(self) -> None:
+        fake_db = _FakeDB()
+
+        class _FakeClient:
+            def __init__(self, uri, **kwargs):
+                self.uri = uri
+
+            def __getitem__(self, name: str):
+                return fake_db
+
+        fake_pymongo = mock.MagicMock()
+        fake_pymongo.MongoClient = _FakeClient
+
+        clustering, raw_stories, _samples, manifest = _make_v2_bundle()
+        # Strip optional sample_id/track_id from links[] to match minimal verify/render contract
+        clustering["links"] = [{"uid": lk["uid"], "proto_id": lk["proto_id"]} for lk in clustering["links"]]
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(sys.modules, {"pymongo": fake_pymongo}):
+            tmp = Path(td)
+            tool.write_json(tmp / "clustering.json", clustering)
+            tool.write_json(tmp / "raw.json", raw_stories)
+            tool.write_json(tmp / "manifest.json", manifest)
+
+            rc_c, out_c, err_c = _run_cli([
+                "mongo-commit",
+                "--tree", str(tmp / "clustering.json"),
+                "--raw", str(tmp / "raw.json"),
+                "--manifest", str(tmp / "manifest.json"),
+                "--track-id", "short/test-track",
+                "--track-code", "S01",
+                "--track-name", "测试赛道",
+                "--mode", "short",
+                "--slug", "test-track",
+            ])
+            self.assertEqual(rc_c, 0, err_c)
+            self.assertEqual(fake_db.links.docs["S01-U00001"]["sample_id"], "S01-B00001")
+            self.assertEqual(fake_db.links.docs["S01-U00001"]["track_id"], "short/test-track")
+
 
 if __name__ == "__main__":
     unittest.main()
