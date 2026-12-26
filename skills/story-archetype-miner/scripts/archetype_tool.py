@@ -1376,6 +1376,26 @@ def validate_bundle(
     )
     active_proto_count = len(linked_protos) if links is not None else len(tree_pid_set)
 
+    # Pure set-intersection diagnostic: how many books have >=2 prototypes in the same leaf
+    clumped_books_set: set[str] = set()
+    clumped_leaves_diag: list[dict[str, Any]] = []
+    if links is not None:
+        for leaf in leaves:
+            leaf_book_hits: Counter[str] = Counter()
+            for pid in leaf["prototype_ids"]:
+                for sid in proto_sample_counts.get(pid, {}):
+                    leaf_book_hits[sid] += 1
+            leaf_clumped = sorted(sid for sid, cnt in leaf_book_hits.items() if cnt > 1)
+            if leaf_clumped:
+                clumped_books_set.update(leaf_clumped)
+                clumped_leaves_diag.append(
+                    {
+                        "id": leaf["id"],
+                        "name": leaf["name"],
+                        "clumped_books": len(leaf_clumped),
+                    }
+                )
+
     return {
         "ok": len(errors) == 0,
         "schema_mode": "v2",
@@ -1388,6 +1408,12 @@ def validate_bundle(
         "leaf_count": len(leaves),
         "overloaded_leaves": overloaded_leaves,
         "overloaded_branches": overloaded_branches,
+        "same_book_leaf_clumping": {
+            "clumped_books": len(clumped_books_set),
+            "books_count": books_count,
+            "clumped_rate": round(len(clumped_books_set) / books_count, 4) if books_count else 0.0,
+            "clumped_leaves": clumped_leaves_diag[:20],
+        },
     }
 
 
@@ -2140,6 +2166,36 @@ def cmd_mongo_commit(args: argparse.Namespace) -> int:
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
+    orphans_pruned = 0
+    if getattr(args, "replace_track", False):
+        existing_redirects = {d["_id"]: d["target_id"] for d in db.redirects.find()}
+        old_track_pids: set[str] = set()
+        other_track_pids: set[str] = set()
+        for lk in db.links.find():
+            raw_pid = str(lk.get("proto_id") or "").strip()
+            if not raw_pid:
+                continue
+            try:
+                resolved_pid = resolve_redirect(raw_pid, existing_redirects)
+            except ValueError:
+                resolved_pid = raw_pid
+            if lk.get("track_id") == track_id:
+                old_track_pids.add(resolved_pid)
+            else:
+                other_track_pids.add(resolved_pid)
+
+        db.links.delete_many({"track_id": track_id})
+        db.raw_stories.delete_many({"track_id": track_id})
+        db.samples.delete_many({"track_id": track_id})
+        db.ledger.delete_many({"track_id": track_id})
+        db.track_trees.delete_one({"_id": track_id})
+
+        new_proto_ids = {p["id"] for p in prototypes}
+        orphan_pids = sorted(old_track_pids - other_track_pids - new_proto_ids)
+        for opid in orphan_pids:
+            db.prototypes.delete_one({"_id": opid})
+        orphans_pruned = len(orphan_pids)
+
     # 1. Ledger (private; preserves segmented chapters_read via $addToSet)
     for e in manifest.get("entries", []):
         platform = str(e.get("platform") or "local").strip()
@@ -2285,6 +2341,8 @@ def cmd_mongo_commit(args: argparse.Namespace) -> int:
                 "raw_units_committed": len(raw_stories),
                 "prototypes_upserted": len(prototypes),
                 "redirects_upserted": len(redirects),
+                "replaced_track": bool(getattr(args, "replace_track", False)),
+                "orphans_pruned": orphans_pruned,
             },
             ensure_ascii=False,
         )
@@ -2530,6 +2588,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_mc.add_argument("--mode", choices=("", "short", "long"), default="")
     p_mc.add_argument("--slug", default="")
     p_mc.add_argument("--oh-story-pack", default="")
+    p_mc.add_argument(
+        "--replace-track",
+        action="store_true",
+        help="Safely wipe prior records for this track_id and prune unreferenced orphan prototypes before committing",
+    )
     p_mc.add_argument("--dist-dir", default="", help="Optional dist/ dir to render immediately after commit")
     p_mc.add_argument("--curve-step", type=int, default=0)
     p_mc.add_argument("--convergence-perms", type=int, default=200)
