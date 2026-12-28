@@ -229,6 +229,40 @@
         "narrative"
       ],
       "version": "1.0.0"
+    },
+    {
+      "categories": [
+        "automation",
+        "research",
+        "productivity"
+      ],
+      "displayName": "Gemini Web Bridge（零 CDP 浏览器桥接）",
+      "disposition": "excluded",
+      "excludeReason": "Available from this repository only; ClawHub publication has not been requested.",
+      "include": [
+        "**/*"
+      ],
+      "maintainer": "worldwonderer",
+      "path": "skills/gemini-web-bridge",
+      "publisher": "worldwonderer",
+      "rebuildOn": [],
+      "rights": {
+        "evidence": "Not submitted for MIT-0 distribution.",
+        "status": "unconfirmed"
+      },
+      "runtimeDependsOn": [
+        "bin:python3",
+        "app:google-chrome"
+      ],
+      "slug": "gemini-web-bridge",
+      "supportedRuntimes": [],
+      "topics": [
+        "gemini",
+        "chrome-extension",
+        "browser-bridge",
+        "mv3"
+      ],
+      "version": "1.0.0"
     }
   ]
 }
