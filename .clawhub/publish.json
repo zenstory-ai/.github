@@ -78,7 +78,7 @@
         "**/*"
       ],
       "maintainer": "worldwonderer",
-      "packageDigest": "7ed9f74de9440f1c043a95cb2b49bb12f7b65b5ffe163579ace456bb8fbd21c1",
+      "packageDigest": "a127644e7ea42c9d4c17c811475cce9e08dbf4dd42b889c2ce2d4d554c4edb4c",
       "path": "skills/prose-gap-polish",
       "publisher": "worldwonderer",
       "rebuildOn": [],
@@ -95,7 +95,7 @@
         "clarity",
         "logic-review"
       ],
-      "version": "1.0.3"
+      "version": "1.1.0"
     },
     {
       "categories": [
