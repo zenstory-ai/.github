@@ -118,6 +118,14 @@ MONGO_COLLECTIONS: tuple[str, ...] = (
 DEFAULT_MONGO_URI = "mongodb://localhost:27017/"
 DEFAULT_DB_NAME = "archetypes"
 
+MAX_VARIANTS_PER_PROTOTYPE = 6
+TITLE_MAX_LEN = 32
+STORY_MIN_LEN = 60
+STORY_MAX_LEN = 260
+VARIANT_MAX_LEN = 65
+LONG_SERIAL_WARNING_MIN_BOOKS = 40
+LONG_SERIAL_MIN_MULTI_BOOK_PROTOS = 5
+
 
 def load_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
@@ -1115,6 +1123,41 @@ def load_bundle_inputs(
     }
 
 
+def _resolve_track_mode(
+    mode: str,
+    tree_data: dict[str, Any],
+    samples: list[dict[str, Any]] | None,
+    raw_stories: list[dict[str, Any]] | None,
+) -> str:
+    if mode in ("short", "long"):
+        return mode
+    meta_block = tree_data.get("meta") if isinstance(tree_data.get("meta"), dict) else {}
+    for cand in (meta_block.get("mode"), tree_data.get("mode")):
+        if cand in ("short", "long"):
+            return str(cand)
+    for s in samples or []:
+        if isinstance(s, dict) and s.get("mode") in ("short", "long"):
+            return str(s["mode"])
+    track_id = (
+        meta_block.get("track_id")
+        or tree_data.get("track_id")
+        or (samples[0].get("track_id") if samples and isinstance(samples[0], dict) else None)
+        or (raw_stories[0].get("track_id") if raw_stories and isinstance(raw_stories[0], dict) else None)
+        or ""
+    )
+    if isinstance(track_id, str):
+        if track_id.startswith("long/"):
+            return "long"
+        if track_id.startswith("short/"):
+            return "short"
+    if raw_stories and any(
+        isinstance(u, dict) and parse_chapter_span(u.get("chapter_range")) is not None
+        for u in raw_stories
+    ):
+        return "long"
+    return ""
+
+
 def validate_bundle(
     tree_data: dict[str, Any],
     prototypes: list[dict[str, Any]] | None = None,
@@ -1125,17 +1168,23 @@ def validate_bundle(
     max_leaf: int = 10,
     max_children: int = 6,
     external_protos: bool = False,
+    mode: str = "",
+    proto_global_book_counts: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    """Validate v2 recursive `nodes[]` bundle with hard integrity checks:
+    """Validate v2 recursive `nodes[]` (or rendered v2 public JSON) bundle with hard integrity checks:
 
     - Pure recursive tree separation (internal `children` vs leaf `prototype_ids`)
     - World isolation: every prototype has `world`, and every leaf's prototypes share 1 world
     - Zero same-book self-merge: no prototype contains the same `sample_id` twice
-    - Redirect integrity: no cycles, no active source, valid final targets
+    - Variants cardinality: standalone (book_count=1) must be empty; len(variants) <= min(book_count, 6)
+    - Redirect integrity: no cycles, no active source, valid final targets, no foreign/zombie redirects
+    - Extreme text length bounds (pure character-count math only; zero regex/keyword matching)
     - 1:1 coverage across raw_stories / links / tree leaves / samples
     - Recursive blacklist scan for forbidden privacy & slop keys
+    - Warning when long-serial track (mode=="long", books_count>=40) has <5 multi-book prototypes
     """
     errors: list[str] = []
+    warnings: list[str] = []
     if prototypes is None:
         prototypes = tree_data.get("prototypes")
     if redirects is None:
@@ -1144,13 +1193,19 @@ def validate_bundle(
         links = tree_data["links"]
 
     has_nodes = "nodes" in tree_data and tree_data["nodes"] is not None
-    if not has_nodes:
+    is_v2_public_doc = (
+        not has_nodes
+        and tree_data.get("schema_version") == "2.0"
+        and isinstance(tree_data.get("meta"), dict)
+        and isinstance(tree_data.get("tree"), list)
+    )
+    if not has_nodes and not is_v2_public_doc:
         errors.append("Tree document must contain 'nodes'")
-        return {"ok": False, "errors": errors}
+        return {"ok": False, "errors": errors, "warnings": warnings}
 
     if not isinstance(prototypes, list) or not prototypes:
         errors.append("prototypes must be a non-empty list")
-        return {"ok": False, "errors": errors}
+        return {"ok": False, "errors": errors, "warnings": warnings}
     if not isinstance(redirects, dict):
         errors.append("redirects must be an object")
         redirects = {}
@@ -1205,10 +1260,10 @@ def validate_bundle(
             errors.append(str(exc))
 
     # 3. Validate tree nodes & capacity diagnostics
-    raw_nodes = tree_data["nodes"]
+    raw_nodes = tree_data["nodes"] if has_nodes else tree_data["tree"]
     if not isinstance(raw_nodes, list) or not raw_nodes:
         errors.append("nodes must be a non-empty list")
-        return {"ok": False, "errors": errors}
+        return {"ok": False, "errors": errors, "warnings": warnings}
 
     overloaded_leaves: list[dict[str, Any]] = []
     overloaded_branches: list[dict[str, Any]] = []
@@ -1264,6 +1319,36 @@ def validate_bundle(
     linked_protos: set[str] = set()
     proto_sample_counts: dict[str, Counter[str]] = defaultdict(Counter)
 
+    def _check_variants_cardinality(pid: str, book_cnt: int | None) -> None:
+        p = proto_by_id.get(pid)
+        if p is None:
+            return
+        v_list = p.get("variants")
+        if not isinstance(v_list, list):
+            return
+        v_cnt = len(v_list)
+        if book_cnt is not None:
+            if book_cnt == 1 and v_cnt > 0:
+                errors.append(
+                    f"{pid}: standalone prototype (book_count=1) must have empty variants, found {v_cnt}"
+                )
+            elif book_cnt >= 2:
+                cap = min(book_cnt, MAX_VARIANTS_PER_PROTOTYPE)
+                if v_cnt > book_cnt:
+                    errors.append(
+                        f"{pid}: variants count ({v_cnt}) exceeds member book_count ({book_cnt}) "
+                        f"(max allowed min(book_count, {MAX_VARIANTS_PER_PROTOTYPE})={cap})"
+                    )
+                elif v_cnt > MAX_VARIANTS_PER_PROTOTYPE:
+                    errors.append(
+                        f"{pid}: variants count ({v_cnt}) exceeds max allowed "
+                        f"min(book_count={book_cnt}, {MAX_VARIANTS_PER_PROTOTYPE})={cap}"
+                    )
+        elif v_cnt > MAX_VARIANTS_PER_PROTOTYPE:
+            errors.append(
+                f"{pid}: variants count ({v_cnt}) exceeds max allowed cap ({MAX_VARIANTS_PER_PROTOTYPE})"
+            )
+
     if links is not None:
         link_uids = [lk.get("uid") for lk in links if isinstance(lk, dict)]
         dup_links = [k for k, v in Counter(link_uids).items() if v > 1]
@@ -1309,19 +1394,16 @@ def validate_bundle(
             if dup_sids:
                 errors.append(f"Duplicate sample_id within prototype '{pid}': {dup_sids}")
 
-        # Hard check (single-track bundle): variants must correspond 1-to-1 to distinct member books
-        if not external_protos:
-            for pid in sorted(linked_protos):
-                book_cnt = len(proto_sample_counts.get(pid, {}))
-                v_list = proto_by_id[pid].get("variants") or []
-                if book_cnt == 1 and len(v_list) > 0:
-                    errors.append(
-                        f"{pid}: standalone prototype (book_count=1) must have empty variants, found {len(v_list)}"
-                    )
-                elif book_cnt >= 2 and len(v_list) > book_cnt:
-                    errors.append(
-                        f"{pid}: variants count ({len(v_list)}) exceeds member book_count ({book_cnt})"
-                    )
+        # Hard check: variants cardinality <= min(book_count, 6), standalone (book_count=1) must be []
+        for pid in sorted(linked_protos):
+            track_bc = len(proto_sample_counts.get(pid, {}))
+            if proto_global_book_counts is not None:
+                eff_bc: int | None = max(track_bc, int(proto_global_book_counts.get(pid, track_bc)))
+            elif not external_protos:
+                eff_bc = track_bc
+            else:
+                eff_bc = None
+            _check_variants_cardinality(pid, eff_bc)
 
         missing_in_tree = sorted(linked_protos - tree_pid_set)
         unused_in_tree = sorted(tree_pid_set - linked_protos)
@@ -1340,6 +1422,52 @@ def validate_bundle(
             missing_from_tree = sorted(proto_id_set - tree_pid_set)
             if missing_from_tree:
                 errors.append(f"prototypes missing from tree: {missing_from_tree}")
+        for pid in sorted(tree_pid_set):
+            p = proto_by_id.get(pid)
+            bc_val = p.get("book_count") if p else None
+            eff_bc = bc_val if (isinstance(bc_val, int) and not isinstance(bc_val, bool)) else None
+            _check_variants_cardinality(pid, eff_bc)
+
+    # 5b. Hard check: reject foreign/zombie redirects unrelated to this track's active prototypes
+    active_pids = linked_protos if links is not None else tree_pid_set
+    for old_id, target_id in redirects.items():
+        if not isinstance(old_id, str) or not isinstance(target_id, str):
+            continue
+        try:
+            final_id = resolve_redirect(old_id, redirects)
+        except ValueError:
+            continue
+        if old_id not in active_pids and target_id not in active_pids and final_id not in active_pids:
+            errors.append(
+                f"foreign/zombie redirect '{old_id}' -> '{target_id}' (resolved '{final_id}') "
+                f"has neither source nor target in track active prototypes"
+            )
+
+    # 5c. Hard check: extreme text length bounds (pure character-count math only; zero regex/word matching)
+    pids_for_len_check = sorted(active_pids) if (external_protos and active_pids) else sorted(proto_by_id.keys())
+    for pid in pids_for_len_check:
+        p = proto_by_id.get(pid)
+        if p is None:
+            continue
+        title_str = str(p.get("title") or "").strip()
+        if title_str and len(title_str) > TITLE_MAX_LEN:
+            errors.append(
+                f"{pid}: title length ({len(title_str)}) exceeds max bound ({TITLE_MAX_LEN})"
+            )
+        story_str = str(p.get("story") or "").strip()
+        if story_str and (len(story_str) < STORY_MIN_LEN or len(story_str) > STORY_MAX_LEN):
+            errors.append(
+                f"{pid}: story length ({len(story_str)}) out of bounds [{STORY_MIN_LEN}, {STORY_MAX_LEN}]"
+            )
+        v_list = p.get("variants")
+        if isinstance(v_list, list):
+            for v_idx, v in enumerate(v_list):
+                if isinstance(v, str):
+                    v_len = len(v.strip())
+                    if v_len > VARIANT_MAX_LEN:
+                        errors.append(
+                            f"{pid}: variant[{v_idx}] length ({v_len}) exceeds max bound ({VARIANT_MAX_LEN})"
+                        )
 
     # 6. Validate sample_id referential integrity when samples are provided
     sample_id_set: set[str] = set()
@@ -1369,12 +1497,50 @@ def validate_bundle(
     if samples is not None:
         scan_forbidden_keys(samples, "samples", errors)
 
-    books_count = (
-        len(sample_id_set)
-        if sample_id_set
-        else (len({u["sample_id"] for u in raw_stories}) if raw_stories else 0)
-    )
-    active_proto_count = len(linked_protos) if links is not None else len(tree_pid_set)
+    meta_block = tree_data.get("meta") if isinstance(tree_data.get("meta"), dict) else {}
+    if sample_id_set:
+        books_count = len(sample_id_set)
+    elif raw_stories:
+        books_count = len({u["sample_id"] for u in raw_stories if isinstance(u, dict) and u.get("sample_id")})
+    elif isinstance(meta_block.get("books_count"), int) and not isinstance(meta_block.get("books_count"), bool):
+        books_count = meta_block["books_count"]
+    else:
+        books_count = 0
+
+    active_proto_count = len(active_pids)
+
+    # 8. Long-serial low cross-book convergence warning
+    has_book_counts = False
+    multi_book_protos = 0
+    if links is not None:
+        has_book_counts = True
+        multi_book_protos = sum(
+            1 for pid in linked_protos if len(proto_sample_counts.get(pid, {})) >= 2
+        )
+    else:
+        bc_vals = [
+            proto_by_id[pid].get("book_count")
+            for pid in active_pids
+            if pid in proto_by_id
+            and isinstance(proto_by_id[pid].get("book_count"), int)
+            and not isinstance(proto_by_id[pid].get("book_count"), bool)
+        ]
+        if bc_vals:
+            has_book_counts = True
+            multi_book_protos = sum(1 for bc in bc_vals if bc >= 2)
+
+    eff_mode = _resolve_track_mode(mode, tree_data, samples, raw_stories)
+    if (
+        eff_mode == "long"
+        and books_count >= LONG_SERIAL_WARNING_MIN_BOOKS
+        and has_book_counts
+        and multi_book_protos < LONG_SERIAL_MIN_MULTI_BOOK_PROTOS
+    ):
+        warnings.append(
+            f"WARNING: long-serial track has low cross-book convergence: "
+            f"only {multi_book_protos} multi-book prototypes (book_count >= 2) across {books_count} books "
+            f"(minimum recommended: {LONG_SERIAL_MIN_MULTI_BOOK_PROTOS})"
+        )
 
     # Pure set-intersection diagnostic: how many books have >=2 prototypes in the same leaf
     clumped_books_set: set[str] = set()
@@ -1400,7 +1566,9 @@ def validate_bundle(
         "ok": len(errors) == 0,
         "schema_mode": "v2",
         "errors": errors,
+        "warnings": warnings,
         "prototype_count": active_proto_count,
+        "multi_book_prototypes": multi_book_protos,
         "raw_units_count": len(raw_stories) if raw_stories is not None else 0,
         "books_count": books_count,
         "tree_depth": max_depth,
@@ -1437,6 +1605,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         max_leaf=args.max_leaf,
         max_children=args.max_children,
         external_protos=bundle["external_protos"],
+        mode=getattr(args, "mode", ""),
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["ok"] else 1
@@ -1623,6 +1792,7 @@ def render_from_records(
     links: list[dict[str, Any]] | None,
     samples: list[dict[str, Any]] | None,
     proto_all_tracks: dict[str, set[str]] | None = None,
+    proto_global_book_counts: dict[str, int] | None = None,
     public_json_path: Path | None = None,
     min_json_path: Path | None = None,
     report_path: Path | None = None,
@@ -1648,6 +1818,8 @@ def render_from_records(
         max_leaf=max_leaf,
         max_children=max_children,
         external_protos=external_protos,
+        mode=str(tax.get("mode") or ""),
+        proto_global_book_counts=proto_global_book_counts,
     )
     if not check["ok"]:
         raise ValueError(json.dumps(check, ensure_ascii=False, indent=2))
@@ -1981,6 +2153,7 @@ def render_from_records(
         "min_co_books": eff_min_co,
         "public_json": str(public_json_path),
         "report": str(report_path),
+        "warnings": check.get("warnings", []),
         "overloaded_leaves": ol,
         "overloaded_branches": ob,
     }
@@ -2054,7 +2227,7 @@ def _get_mongo_db(mongo_uri: str, db_name: str):
         from pymongo import MongoClient
     except ImportError as exc:
         raise RuntimeError(
-            "pymongo is required for MongoDB commands (mongo-init / mongo-commit / mongo-render). "
+            "pymongo is required for MongoDB commands (mongo-init / mongo-commit / mongo-verify / mongo-render). "
             "Install it with: pip install pymongo"
         ) from exc
     client = MongoClient(mongo_uri, serverSelectionTimeoutMS=5000)
@@ -2136,6 +2309,7 @@ def cmd_mongo_commit(args: argparse.Namespace) -> int:
         max_leaf=args.max_leaf,
         max_children=args.max_children,
         external_protos=bundle["external_protos"],
+        mode=args.mode,
     )
     if not check["ok"]:
         print(json.dumps(check, ensure_ascii=False, indent=2), file=sys.stderr)
@@ -2168,7 +2342,11 @@ def cmd_mongo_commit(args: argparse.Namespace) -> int:
 
     orphans_pruned = 0
     if getattr(args, "replace_track", False):
-        existing_redirects = {d["_id"]: d["target_id"] for d in db.redirects.find()}
+        existing_redirects = {
+            str(d.get("_id") or d.get("from_id")): str(d.get("target_id") or d.get("to_id"))
+            for d in db.redirects.find()
+            if (d.get("_id") or d.get("from_id")) and (d.get("target_id") or d.get("to_id"))
+        }
         old_track_pids: set[str] = set()
         other_track_pids: set[str] = set()
         for lk in db.links.find():
@@ -2192,8 +2370,17 @@ def cmd_mongo_commit(args: argparse.Namespace) -> int:
 
         new_proto_ids = {p["id"] for p in prototypes}
         orphan_pids = sorted(old_track_pids - other_track_pids - new_proto_ids)
+        orphan_set = set(orphan_pids)
         for opid in orphan_pids:
             db.prototypes.delete_one({"_id": opid})
+        if orphan_set:
+            for r_src, r_dst in existing_redirects.items():
+                try:
+                    r_final = resolve_redirect(r_src, existing_redirects)
+                except ValueError:
+                    r_final = r_dst
+                if r_dst in orphan_set or r_final in orphan_set:
+                    db.redirects.delete_one({"_id": r_src})
         orphans_pruned = len(orphan_pids)
 
     # 1. Ledger (private; preserves segmented chapters_read via $addToSet)
@@ -2283,7 +2470,7 @@ def cmd_mongo_commit(args: argparse.Namespace) -> int:
     for old_id, tgt in redirects.items():
         db.redirects.update_one(
             {"_id": old_id},
-            {"$set": {"target_id": tgt, "merged_at": today}},
+            {"$set": {"target_id": tgt, "track_id": track_id, "merged_at": today}},
             upsert=True,
         )
         db.prototypes.delete_one({"_id": old_id})
@@ -2343,11 +2530,132 @@ def cmd_mongo_commit(args: argparse.Namespace) -> int:
                 "redirects_upserted": len(redirects),
                 "replaced_track": bool(getattr(args, "replace_track", False)),
                 "orphans_pruned": orphans_pruned,
+                "warnings": check.get("warnings", []),
             },
             ensure_ascii=False,
         )
     )
     return 0
+
+
+def _load_track_from_mongo(
+    db,
+    track_id: str,
+    include_track_tagged_zombies: bool = False,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Load a single track's records from MongoDB with strict track-scoped redirect filtering."""
+    tax = db.taxonomy.find_one({"_id": track_id})
+    tree_doc = db.track_trees.find_one({"_id": track_id})
+    if not tree_doc:
+        return None, f"Track tree not found in MongoDB: {track_id}"
+    tree_doc.pop("_id", None)
+    if tax:
+        tax.pop("_id", None)
+    else:
+        tax = _infer_track_meta(tree_doc, {}, None, [], {"track_id": track_id})
+
+    all_redirects: dict[str, str] = {}
+    redirect_track_ids: dict[str, str] = {}
+    for d in db.redirects.find():
+        src = str(d.get("_id") or d.get("from_id") or "").strip()
+        dst = str(d.get("target_id") or d.get("to_id") or "").strip()
+        if src and dst:
+            all_redirects[src] = dst
+            if d.get("track_id"):
+                redirect_track_ids[src] = str(d["track_id"]).strip()
+
+    samples = []
+    for d in db.samples.find({"track_id": track_id}):
+        d.pop("_id", None)
+        samples.append(d)
+    links = []
+    for d in db.links.find({"track_id": track_id}):
+        d.pop("_id", None)
+        links.append(d)
+    raw_stories = []
+    for d in db.raw_stories.find({"track_id": track_id}):
+        d.pop("_id", None)
+        raw_stories.append(d)
+
+    # Identify active prototype IDs belonging to this track (tree leaves + resolved links)
+    raw_nodes = tree_doc.get("nodes")
+    tree_pids: list[str] = []
+    if isinstance(raw_nodes, list) and raw_nodes:
+        tree_pids, _, _, _, _ = walk_tree(raw_nodes, [], [], [])
+
+    linked_pids: set[str] = set()
+    link_chain_srcs: set[str] = set()
+    for lk in links:
+        raw_pid = str(lk.get("proto_id") or "").strip()
+        if not raw_pid:
+            continue
+        cur = raw_pid
+        seen: set[str] = set()
+        while cur in all_redirects and cur not in seen:
+            link_chain_srcs.add(cur)
+            seen.add(cur)
+            cur = all_redirects[cur]
+        try:
+            linked_pids.add(resolve_redirect(raw_pid, all_redirects))
+        except ValueError:
+            linked_pids.add(raw_pid)
+
+    active_track_pids = set(tree_pids) | linked_pids
+
+    # Filter redirects so ONLY redirects connected to this track's active prototypes
+    # (src, dst, final resolved target, or link chain) are emitted; never leak foreign/zombie redirects.
+    track_redirects: dict[str, str] = {}
+    for src, dst in all_redirects.items():
+        try:
+            final_dst: str | None = resolve_redirect(src, all_redirects)
+        except ValueError:
+            final_dst = None
+        belongs_to_track = (
+            src in active_track_pids
+            or dst in active_track_pids
+            or (final_dst is not None and final_dst in active_track_pids)
+            or src in link_chain_srcs
+        )
+        if belongs_to_track:
+            track_redirects[src] = dst
+        elif include_track_tagged_zombies and redirect_track_ids.get(src) == track_id:
+            track_redirects[src] = dst
+
+    # Load only prototypes referenced by this track (avoids foreign-track contamination)
+    prototypes = []
+    for d in db.prototypes.find():
+        pid = str(d.get("id") or d.get("_id") or "").strip()
+        if pid in active_track_pids:
+            d.pop("_id", None)
+            prototypes.append(d)
+
+    proto_all_tracks: dict[str, set[str]] = defaultdict(set)
+    proto_all_books: dict[str, set[str]] = defaultdict(set)
+    for lk in db.links.find({}, {"proto_id": 1, "track_id": 1, "sample_id": 1}):
+        raw_pid = str(lk.get("proto_id") or "").strip()
+        if not raw_pid:
+            continue
+        try:
+            pid = resolve_redirect(raw_pid, all_redirects)
+        except ValueError:
+            pid = raw_pid
+        if lk.get("track_id"):
+            proto_all_tracks[pid].add(str(lk["track_id"]))
+        if lk.get("sample_id"):
+            proto_all_books[pid].add(str(lk["sample_id"]))
+    proto_global_book_counts = {pid: len(sids) for pid, sids in proto_all_books.items()}
+
+    return {
+        "tax": tax,
+        "tree_doc": tree_doc,
+        "prototypes": prototypes,
+        "redirects": track_redirects,
+        "raw_stories": raw_stories,
+        "links": links,
+        "samples": samples,
+        "proto_all_tracks": proto_all_tracks,
+        "proto_global_book_counts": proto_global_book_counts,
+    }, None
 
 
 def _render_track_from_mongo(
@@ -2364,54 +2672,22 @@ def _render_track_from_mongo(
     convergence_perms: int = 200,
     seed: int = 20261219,
 ) -> int:
-    tax = db.taxonomy.find_one({"_id": track_id})
-    tree_doc = db.track_trees.find_one({"_id": track_id})
-    if not tree_doc:
-        print(
-            json.dumps({"ok": False, "error": f"Track tree not found in MongoDB: {track_id}"}, ensure_ascii=False),
-            file=sys.stderr,
-        )
+    loaded, err = _load_track_from_mongo(db, track_id, include_track_tagged_zombies=False)
+    if err or loaded is None:
+        print(json.dumps({"ok": False, "error": err}, ensure_ascii=False), file=sys.stderr)
         return 1
-    tree_doc.pop("_id", None)
-    if tax:
-        tax.pop("_id", None)
-    else:
-        tax = _infer_track_meta(tree_doc, {}, None, [], {"track_id": track_id})
-
-    redirects = {d["_id"]: d["target_id"] for d in db.redirects.find()}
-    samples = []
-    for d in db.samples.find({"track_id": track_id}):
-        d.pop("_id", None)
-        samples.append(d)
-    links = []
-    for d in db.links.find({"track_id": track_id}):
-        d.pop("_id", None)
-        links.append(d)
-    raw_stories = []
-    for d in db.raw_stories.find({"track_id": track_id}):
-        d.pop("_id", None)
-        raw_stories.append(d)
-    prototypes = []
-    for d in db.prototypes.find():
-        d.pop("_id", None)
-        prototypes.append(d)
-
-    proto_all_tracks: dict[str, set[str]] = defaultdict(set)
-    for lk in db.links.find({}, {"proto_id": 1, "track_id": 1}):
-        pid = resolve_redirect(lk["proto_id"], redirects)
-        if lk.get("track_id"):
-            proto_all_tracks[pid].add(str(lk["track_id"]))
 
     try:
         res = render_from_records(
-            tax=tax,
-            tree_data=tree_doc,
-            prototypes=prototypes,
-            redirects=redirects,
-            raw_stories=raw_stories,
-            links=links,
-            samples=samples,
-            proto_all_tracks=proto_all_tracks,
+            tax=loaded["tax"],
+            tree_data=loaded["tree_doc"],
+            prototypes=loaded["prototypes"],
+            redirects=loaded["redirects"],
+            raw_stories=loaded["raw_stories"],
+            links=loaded["links"],
+            samples=loaded["samples"],
+            proto_all_tracks=loaded["proto_all_tracks"],
+            proto_global_book_counts=loaded["proto_global_book_counts"],
             public_json_path=public_json_path,
             min_json_path=min_json_path,
             report_path=report_path,
@@ -2429,6 +2705,33 @@ def _render_track_from_mongo(
         return 1
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
+
+
+def cmd_mongo_verify(args: argparse.Namespace) -> int:
+    try:
+        db = _get_mongo_db(args.mongo_uri, args.db_name)
+    except RuntimeError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+    loaded, err = _load_track_from_mongo(db, args.track_id, include_track_tagged_zombies=True)
+    if err or loaded is None:
+        print(json.dumps({"ok": False, "error": err}, ensure_ascii=False), file=sys.stderr)
+        return 1
+    result = validate_bundle(
+        tree_data=loaded["tree_doc"],
+        prototypes=loaded["prototypes"],
+        redirects=loaded["redirects"],
+        raw_stories=loaded["raw_stories"],
+        links=loaded["links"],
+        samples=loaded["samples"],
+        max_leaf=args.max_leaf,
+        max_children=args.max_children,
+        external_protos=True,
+        mode=str(loaded["tax"].get("mode") or ""),
+        proto_global_book_counts=loaded["proto_global_book_counts"],
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["ok"] else 1
 
 
 def cmd_mongo_render(args: argparse.Namespace) -> int:
@@ -2532,6 +2835,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_verify.add_argument("--manifest", nargs="+", default=None, help="Optional private manifest.json files (anonymized)")
     p_verify.add_argument("--max-leaf", type=int, default=10)
     p_verify.add_argument("--max-children", type=int, default=6)
+    p_verify.add_argument("--mode", choices=("", "short", "long"), default="")
     p_verify.set_defaults(func=cmd_verify)
 
     # 6. render
@@ -2604,7 +2908,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_mc.add_argument("--max-children", type=int, default=6)
     p_mc.set_defaults(func=cmd_mongo_commit)
 
-    # 9. mongo-render (lazy pymongo)
+    # 9. mongo-verify (lazy pymongo)
+    p_mv = sub.add_parser("mongo-verify", help="Validate a single track's records directly in MongoDB")
+    p_mv.add_argument("--mongo-uri", default=default_uri)
+    p_mv.add_argument("--db-name", default=DEFAULT_DB_NAME)
+    p_mv.add_argument("--track-id", required=True)
+    p_mv.add_argument("--max-leaf", type=int, default=10)
+    p_mv.add_argument("--max-children", type=int, default=6)
+    p_mv.set_defaults(func=cmd_mongo_verify)
+
+    # 10. mongo-render (lazy pymongo)
     p_mr = sub.add_parser("mongo-render", help="Render public dist JSON and Markdown report from MongoDB")
     p_mr.add_argument("--mongo-uri", default=default_uri)
     p_mr.add_argument("--db-name", default=DEFAULT_DB_NAME)
