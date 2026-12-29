@@ -46,14 +46,14 @@ def _make_v2_bundle() -> tuple[dict, list[dict], list[dict], dict]:
             "id": "P00002",
             "world": "现代",
             "title": "公场放出监控证据反转舆论清算前夫",
-            "story": "主角休整归来后在公开场合放出完整时间线与监控画面，彻底反转此前被泼的脏水，并当众接管产业解雇涉事伴侣。",
+            "story": "主角休整归来后在公开场合当众放出完整时间线与现场监控画面，彻底反转此前被泼的脏水，并顺势接管家族产业将涉事伴侣一并解雇出局。",
             "variants": [],
         },
         {
             "id": "P00003",
             "world": "古风",
             "title": "宫宴见夫君偏护外女当场焚信和离",
-            "story": "女将归朝赴宴时撞见夫君当众护着外女，当即返府清出对方旧物并焚毁昔年信物，平静递上和离书不再回头。",
+            "story": "女将归朝赴宴时当场撞见夫君偏护外女还顺手羞辱自己，当即返府清出对方旧物并亲手焚毁昔年信物，平静递上和离书转身离去不再回头。",
             "variants": [],
         },
     ]
@@ -140,6 +140,10 @@ class TestZeroDepsAndLazyMongo(unittest.TestCase):
             rc2, _out2, err2 = _run_cli(["mongo-render", "--track-id", "short/demo"])
             self.assertEqual(rc2, 1)
             self.assertIn("pymongo", err2)
+
+            rc3, _out3, err3 = _run_cli(["mongo-verify", "--track-id", "short/demo"])
+            self.assertEqual(rc3, 1)
+            self.assertIn("pymongo", err3)
 
 
 class TestAdaptiveConvergenceAndCoOccurrence(unittest.TestCase):
@@ -276,8 +280,9 @@ class TestV2ValidationAndRender(unittest.TestCase):
 
     def test_overload_diagnostics_reported(self) -> None:
         # 11 prototypes in one leaf (> default max_leaf=10) and 7 children (> max_children=6)
+        base_story = "主角在家庭聚会上发现伴侣早已暗中转移共同积蓄，却没有当场吵闹翻脸，而是默默收集好完整凭证后在次日直接起诉分割财产并利落抽身离开。"
         protos = [
-            {"id": f"P{i:05d}", "world": "现代", "title": f"t{i}", "story": f"story {i}"}
+            {"id": f"P{i:05d}", "world": "现代", "title": f"测试现代原型标题第{i}条", "story": f"{base_story}（样例{i}）"}
             for i in range(1, 18)
         ]
         tree_doc = {
@@ -329,8 +334,9 @@ class TestV2ValidationAndRender(unittest.TestCase):
         self.assertEqual(res2["same_book_leaf_clumping"]["clumped_leaves"], [])
 
     def test_long_novel_chapter_bands_and_progress_deciles(self) -> None:
+        long_story = "外门弟子在宗门大比前夜被人暗中克扣丹药，他干脆靠着在藏经阁翻出的残缺心法熬过雷劫，第二天直接登台击败嚣张对手拿回全部修行资源。"
         protos = [
-            {"id": f"P{i:05d}", "world": "仙侠玄幻", "title": f"长篇原型{i}", "story": f"长篇白描故事内容第{i}段"}
+            {"id": f"P{i:05d}", "world": "仙侠玄幻", "title": f"长篇宗门试炼逆袭原型{i}", "story": f"{long_story}（第{i}幕）"}
             for i in range(1, 6)
         ]
         raw_stories = [
@@ -841,7 +847,15 @@ class TestMongoCommandsWithMock(unittest.TestCase):
             "track_id": "long/demo",
             "redirects": {},
             "nodes": [{"id": "W1", "name": "现代", "children": [{"id": "W1-1", "name": "新叶", "prototype_ids": ["P00030"]}]}],
-            "prototypes": [{"id": "P00030", "world": "现代", "title": "新原型", "story": "新故事主干", "variants": []}],
+            "prototypes": [
+                {
+                    "id": "P00030",
+                    "world": "现代",
+                    "title": "重生后抢先截胡关键机缘翻盘",
+                    "story": "主角重生回到人生转折当天，没再像前世那样听从家人安排让出名额，而是抢先签下核心合约并反向锁定对手把柄，彻底改写了全家往后的命运走向。",
+                    "variants": [],
+                }
+            ],
             "links": [{"uid": "NEW-U1", "proto_id": "P00030"}],
         }
         new_raw = [{"uid": "NEW-U1", "sample_id": "NEW-B1", "track_id": "long/demo", "chapter_range": "1-3", "title": "t", "story": "s"}]
@@ -884,6 +898,474 @@ class TestMongoCommandsWithMock(unittest.TestCase):
             self.assertIn("OTHER-U1", fake_db.raw_stories.docs)
             self.assertIn("S01-B1", fake_db.samples.docs)
             self.assertIn("NEW-U1", fake_db.links.docs)
+
+    def test_mongo_commit_replace_track_prunes_zombie_redirects(self) -> None:
+        fake_db = _FakeDB()
+
+        class _FakeClient:
+            def __init__(self, uri, **kwargs):
+                self.uri = uri
+
+            def __getitem__(self, name: str):
+                return fake_db
+
+        fake_pymongo = mock.MagicMock()
+        fake_pymongo.MongoClient = _FakeClient
+
+        valid_story = "主角重生回到人生转折当天，没再像前世那样听从家人安排让出名额，而是抢先签下核心合约并反向锁定对手把柄，彻底改写了全家往后的命运走向。"
+        fake_db.prototypes.docs["P00010"] = {"_id": "P00010", "id": "P00010", "world": "现代", "title": "旧赛道独有原型", "story": valid_story}
+        fake_db.prototypes.docs["P00020"] = {"_id": "P00020", "id": "P00020", "world": "现代", "title": "跨赛道共享原型", "story": valid_story}
+        fake_db.redirects.docs["P00009"] = {"_id": "P00009", "target_id": "P00010", "track_id": "long/demo"}
+        fake_db.redirects.docs["P00500"] = {"_id": "P00500", "target_id": "P00020", "track_id": "short/other"}
+        fake_db.links.docs["OLD-U1"] = {"_id": "OLD-U1", "uid": "OLD-U1", "sample_id": "OLD-B1", "track_id": "long/demo", "proto_id": "P00010"}
+        fake_db.links.docs["OTHER-U1"] = {"_id": "OTHER-U1", "uid": "OTHER-U1", "sample_id": "S01-B1", "track_id": "short/other", "proto_id": "P00020"}
+
+        new_clustering = {
+            "schema_version": "2.0",
+            "track_id": "long/demo",
+            "redirects": {},
+            "nodes": [{"id": "W1", "name": "现代", "children": [{"id": "W1-1", "name": "新叶", "prototype_ids": ["P00030"]}]}],
+            "prototypes": [{"id": "P00030", "world": "现代", "title": "重生后抢先截胡关键机缘翻盘", "story": valid_story, "variants": []}],
+            "links": [{"uid": "NEW-U1", "proto_id": "P00030"}],
+        }
+        new_raw = [{"uid": "NEW-U1", "sample_id": "NEW-B1", "track_id": "long/demo", "chapter_range": "1-3", "title": "t", "story": "s"}]
+        new_manifest = {
+            "track_id": "long/demo",
+            "batch_id": "b0002",
+            "entries": [{"sample_id": "NEW-B1", "platform": "fanqie", "book_id": "bk-new", "fingerprint": "fp-new", "track_id": "long/demo", "mode": "long", "chapters_read": "1-50"}],
+        }
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(sys.modules, {"pymongo": fake_pymongo}):
+            tmp = Path(td)
+            tool.write_json(tmp / "clustering.json", new_clustering)
+            tool.write_json(tmp / "raw.json", new_raw)
+            tool.write_json(tmp / "manifest.json", new_manifest)
+            rc, _out, err = _run_cli([
+                "mongo-commit",
+                "--tree", str(tmp / "clustering.json"),
+                "--raw", str(tmp / "raw.json"),
+                "--manifest", str(tmp / "manifest.json"),
+                "--track-id", "long/demo",
+                "--mode", "long",
+                "--replace-track",
+            ])
+            self.assertEqual(rc, 0, err)
+            # Zombie redirect to pruned orphan P00010 is removed; other track's redirect preserved
+            self.assertNotIn("P00009", fake_db.redirects.docs)
+            self.assertIn("P00500", fake_db.redirects.docs)
+
+    def test_mongo_render_filters_out_foreign_and_zombie_redirects(self) -> None:
+        fake_db = _FakeDB()
+
+        class _FakeClient:
+            def __init__(self, uri, **kwargs):
+                self.uri = uri
+
+            def __getitem__(self, name: str):
+                return fake_db
+
+        fake_pymongo = mock.MagicMock()
+        fake_pymongo.MongoClient = _FakeClient
+
+        clustering_a, raw_a, _samples_a, manifest_a = _make_v2_bundle()
+        other_story = "少年被族中长老当众剥夺继承资格赶出祠堂，他并未低头认错，而是凭手中半卷残图潜入禁地突破瓶颈，半月后回城连胜三场直接夺回族长印信。"
+        clustering_b = {
+            "schema_version": "2.0",
+            "track_id": "short/other-track",
+            "redirects": {"P00500": "P00100"},
+            "nodes": [{"id": "W3", "name": "仙侠玄幻", "children": [{"id": "W3-1", "name": "夺印翻盘", "prototype_ids": ["P00100"]}]}],
+            "prototypes": [{"id": "P00100", "world": "仙侠玄幻", "title": "遭逐出祠堂后入禁地破境夺印", "story": other_story, "variants": []}],
+            "links": [{"uid": "S02-U00001", "sample_id": "S02-B00001", "proto_id": "P00500"}],
+        }
+        raw_b = [{"uid": "S02-U00001", "sample_id": "S02-B00001", "track_id": "short/other-track", "batch_id": "b0001", "title": "u1", "story": "s1"}]
+        manifest_b = {
+            "track_id": "short/other-track",
+            "batch_id": "b0001",
+            "entries": [{
+                "sample_id": "S02-B00001", "track_id": "short/other-track", "batch_id": "b0001",
+                "mode": "short", "platform": "qimao", "bucket": "玄幻", "year": 2026,
+                "word_band": "8k-10k", "total_chapters": 5, "chapters_read": "all",
+                "book_id": "bk-other-1", "fingerprint": "fp-other-1",
+            }],
+        }
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(sys.modules, {"pymongo": fake_pymongo}):
+            tmp = Path(td)
+            for prefix, cl, rw, mf in [("a", clustering_a, raw_a, manifest_a), ("b", clustering_b, raw_b, manifest_b)]:
+                tool.write_json(tmp / f"{prefix}_cl.json", cl)
+                tool.write_json(tmp / f"{prefix}_raw.json", rw)
+                tool.write_json(tmp / f"{prefix}_mf.json", mf)
+                rc, _out, err = _run_cli([
+                    "mongo-commit",
+                    "--tree", str(tmp / f"{prefix}_cl.json"),
+                    "--raw", str(tmp / f"{prefix}_raw.json"),
+                    "--manifest", str(tmp / f"{prefix}_mf.json"),
+                ])
+                self.assertEqual(rc, 0, err)
+
+            # Inject both untagged zombie redirect and track-A-tagged zombie redirect into shared db.redirects
+            fake_db.redirects.docs["P00777"] = {"_id": "P00777", "target_id": "P00888"}
+            fake_db.redirects.docs["P00778"] = {"_id": "P00778", "target_id": "P00889", "track_id": "short/test-track"}
+
+            dist = tmp / "dist"
+            rc_a, _out_a, err_a = _run_cli([
+                "mongo-render", "--track-id", "short/test-track", "--dist-dir", str(dist), "--convergence-perms", "20",
+            ])
+            self.assertEqual(rc_a, 0, err_a)
+            pub_a = json.loads((dist / "tracks/short/test-track.json").read_text(encoding="utf-8"))
+            # Only Track A's valid 2-hop redirect chain survives; foreign Track B & zombies never leak!
+            self.assertEqual(pub_a["redirects"], {"P00099": "P00050", "P00050": "P00002"})
+
+            rc_b, _out_b, err_b = _run_cli([
+                "mongo-render", "--track-id", "short/other-track", "--dist-dir", str(dist), "--convergence-perms", "20",
+            ])
+            self.assertEqual(rc_b, 0, err_b)
+            pub_b = json.loads((dist / "tracks/short/other-track.json").read_text(encoding="utf-8"))
+            self.assertEqual(pub_b["redirects"], {"P00500": "P00100"})
+
+    def test_mongo_verify_gates_variants_lengths_zombies_and_long_warning(self) -> None:
+        fake_db = _FakeDB()
+
+        class _FakeClient:
+            def __init__(self, uri, **kwargs):
+                self.uri = uri
+
+            def __getitem__(self, name: str):
+                return fake_db
+
+        fake_pymongo = mock.MagicMock()
+        fake_pymongo.MongoClient = _FakeClient
+
+        clustering_a, raw_a, _samples_a, manifest_a = _make_v2_bundle()
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(sys.modules, {"pymongo": fake_pymongo}):
+            tmp = Path(td)
+            tool.write_json(tmp / "cl.json", clustering_a)
+            tool.write_json(tmp / "raw.json", raw_a)
+            tool.write_json(tmp / "mf.json", manifest_a)
+            rc_c, _out_c, err_c = _run_cli([
+                "mongo-commit", "--tree", str(tmp / "cl.json"), "--raw", str(tmp / "raw.json"), "--manifest", str(tmp / "mf.json"),
+            ])
+            self.assertEqual(rc_c, 0, err_c)
+
+            # Foreign redirect belonging to another track in shared DB must NOT break Track A mongo-verify
+            fake_db.redirects.docs["P00500"] = {"_id": "P00500", "target_id": "P00900", "track_id": "short/other-track"}
+            rc_ok, out_ok, err_ok = _run_cli(["mongo-verify", "--track-id", "short/test-track"])
+            self.assertEqual(rc_ok, 0, err_ok)
+            self.assertTrue(json.loads(out_ok)["ok"])
+
+            # Zombie redirect tagged to Track A MUST fail mongo-verify
+            fake_db.redirects.docs["P00778"] = {"_id": "P00778", "target_id": "P00889", "track_id": "short/test-track"}
+            rc_z, out_z, _err_z = _run_cli(["mongo-verify", "--track-id", "short/test-track"])
+            self.assertEqual(rc_z, 1)
+            self.assertTrue(any("foreign/zombie redirect" in e for e in json.loads(out_z)["errors"]))
+            del fake_db.redirects.docs["P00778"]
+
+            # Corrupt P00001 variants count > min(book_count=3, 6) -> mongo-verify hard-errors
+            orig_variants = list(fake_db.prototypes.docs["P00001"]["variants"])
+            fake_db.prototypes.docs["P00001"]["variants"] = ["变体一", "变体二", "变体三", "变体四"]
+            rc_v, out_v, _err_v = _run_cli(["mongo-verify", "--track-id", "short/test-track"])
+            self.assertEqual(rc_v, 1)
+            self.assertTrue(any("exceeds member book_count" in e for e in json.loads(out_v)["errors"]))
+            fake_db.prototypes.docs["P00001"]["variants"] = orig_variants
+
+            # Corrupt P00001 story to < 60 chars -> mongo-verify hard-errors
+            orig_story = fake_db.prototypes.docs["P00001"]["story"]
+            fake_db.prototypes.docs["P00001"]["story"] = "故事太短不足六十个字符。"
+            rc_l, out_l, _err_l = _run_cli(["mongo-verify", "--track-id", "short/test-track"])
+            self.assertEqual(rc_l, 1)
+            self.assertTrue(any("story length" in e for e in json.loads(out_l)["errors"]))
+            fake_db.prototypes.docs["P00001"]["story"] = orig_story
+
+            # Commit a 40-book long-serial track with only 3 multi-book prototypes -> mongo-verify passes with strong warning
+            cl_long, raw_long, samp_long = TestIssue8VerifyGates._make_long_bundle(books_count=40, multi_book_protos=3)
+            mf_long = {
+                "track_id": "long/test-long",
+                "batch_id": "b0001",
+                "entries": [dict(s, book_id=f"lbk-{i}", fingerprint=f"lfp-{i}") for i, s in enumerate(samp_long, 1)],
+            }
+            tool.write_json(tmp / "cl_long.json", cl_long)
+            tool.write_json(tmp / "raw_long.json", raw_long)
+            tool.write_json(tmp / "mf_long.json", mf_long)
+            rc_cl, _out_cl, err_cl = _run_cli([
+                "mongo-commit",
+                "--tree", str(tmp / "cl_long.json"),
+                "--raw", str(tmp / "raw_long.json"),
+                "--manifest", str(tmp / "mf_long.json"),
+                "--mode", "long",
+            ])
+            self.assertEqual(rc_cl, 0, err_cl)
+            rc_mv_long, out_mv_long, err_mv_long = _run_cli(["mongo-verify", "--track-id", "long/test-long"])
+            self.assertEqual(rc_mv_long, 0, err_mv_long)
+            mv_long_res = json.loads(out_mv_long)
+            self.assertTrue(mv_long_res["ok"])
+            self.assertEqual(mv_long_res["multi_book_prototypes"], 3)
+            self.assertEqual(len(mv_long_res["warnings"]), 1)
+            self.assertIn("low cross-book convergence", mv_long_res["warnings"][0])
+
+
+class TestIssue8VerifyGates(unittest.TestCase):
+    @staticmethod
+    def _make_long_bundle(books_count: int, multi_book_protos: int) -> tuple[dict, list[dict], list[dict]]:
+        """Build a valid long-serial bundle with exact books_count and multi_book_protos count."""
+        base_story = "少年散修在坊市捡漏得来一枚破损玉简，躲过同门抢夺后在偏僻山谷闭关炼化其中残阵，赶在宗门外门小比当日一战成名并拿下内门名额。"
+        prototypes: list[dict] = []
+        raw_stories: list[dict] = []
+        links: list[dict] = []
+        samples: list[dict] = []
+        leaf_pids: list[str] = []
+
+        uid_seq = 1
+        pid_seq = 1
+        for b in range(1, books_count + 1):
+            sid = f"L01-B{b:04d}"
+            samples.append({
+                "sample_id": sid,
+                "track_id": "long/test-long",
+                "batch_id": "b0001",
+                "mode": "long",
+                "platform": "qidian",
+                "bucket": "东方玄幻",
+                "year": 2026,
+                "word_band": "300k-1m",
+                "total_chapters": 200,
+                "chapters_read": "1-50",
+            })
+
+        # Create multi_book_protos prototypes, each linked to 2 distinct books
+        for m in range(multi_book_protos):
+            pid = f"P{pid_seq:05d}"
+            pid_seq += 1
+            prototypes.append({
+                "id": pid,
+                "world": "仙侠玄幻",
+                "title": f"长篇多书复用原型标题第{m + 1}号",
+                "story": f"{base_story}（复现{m + 1}）",
+                "variants": ["另一本里主角在拍卖会暗格截胡残简并借势反杀追兵。"],
+            })
+            leaf_pids.append(pid)
+            for b_idx in (m * 2 + 1, m * 2 + 2):
+                sid = f"L01-B{b_idx:04d}"
+                uid = f"L01-U{uid_seq:05d}"
+                uid_seq += 1
+                raw_stories.append({
+                    "uid": uid, "sample_id": sid, "track_id": "long/test-long",
+                    "chapter_range": "1-10", "title": f"u{uid_seq}", "story": "raw",
+                })
+                links.append({"uid": uid, "sample_id": sid, "proto_id": pid})
+
+        # Remaining books each get their own standalone prototype
+        for b in range(multi_book_protos * 2 + 1, books_count + 1):
+            pid = f"P{pid_seq:05d}"
+            pid_seq += 1
+            sid = f"L01-B{b:04d}"
+            uid = f"L01-U{uid_seq:05d}"
+            uid_seq += 1
+            prototypes.append({
+                "id": pid,
+                "world": "仙侠玄幻",
+                "title": f"长篇独立单书原型标题第{b}号",
+                "story": f"{base_story}（单书{b}）",
+                "variants": [],
+            })
+            leaf_pids.append(pid)
+            raw_stories.append({
+                "uid": uid, "sample_id": sid, "track_id": "long/test-long",
+                "chapter_range": "11-25", "title": f"u{uid_seq}", "story": "raw",
+            })
+            links.append({"uid": uid, "sample_id": sid, "proto_id": pid})
+
+        # Split leaves into chunks of <= 8 prototypes so tree is clean
+        leaves = []
+        for idx in range(0, len(leaf_pids), 8):
+            chunk = leaf_pids[idx : idx + 8]
+            leaves.append({"id": f"W3-1-{(idx // 8) + 1}", "name": f"分叶{(idx // 8) + 1}", "prototype_ids": chunk})
+        clustering = {
+            "schema_version": "2.0",
+            "track_id": "long/test-long",
+            "redirects": {},
+            "nodes": [{"id": "W3", "name": "仙侠玄幻", "children": leaves}],
+            "prototypes": prototypes,
+            "links": links,
+        }
+        return clustering, raw_stories, samples
+
+    def test_reject_variants_exceeding_cap_six_when_book_count_large(self) -> None:
+        base_story = "主角深夜突发急症等待送医，伴侣却因外人求助转身离去。主角独自赶到医院完成处理，彻底看清对方的冷漠后平静办完离婚搬离旧居。"
+        raw_stories = [
+            {"uid": f"S01-U{i:05d}", "sample_id": f"S01-B{i:05d}", "track_id": "short/cap-test", "title": f"u{i}", "story": "raw"}
+            for i in range(1, 11)
+        ]
+        links = [{"uid": f"S01-U{i:05d}", "sample_id": f"S01-B{i:05d}", "proto_id": "P00001"} for i in range(1, 11)]
+        samples = [
+            {"sample_id": f"S01-B{i:05d}", "track_id": "short/cap-test", "mode": "short", "platform": "qimao", "bucket": "现言"}
+            for i in range(1, 11)
+        ]
+        clustering = {
+            "schema_version": "2.0",
+            "track_id": "short/cap-test",
+            "redirects": {},
+            "nodes": [{"id": "W1", "name": "现代", "children": [{"id": "W1-1", "name": "心死离场", "prototype_ids": ["P00001"]}]}],
+            "prototypes": [{
+                "id": "P00001",
+                "world": "现代",
+                "title": "急病被伴侣丢下后独自签字离场",
+                "story": base_story,
+                "variants": [f"成员书变体详情第{i}条，冲突走势与结局各有不同。" for i in range(1, 7)],
+            }],
+            "links": links,
+        }
+        # 6 variants with book_count=10 -> exactly at min(10, 6)=6 -> PASS
+        res_ok = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertTrue(res_ok["ok"], res_ok["errors"])
+
+        # 7 variants with book_count=10 -> exceeds min(10, 6)=6 -> HARD ERROR
+        clustering["prototypes"][0]["variants"].append("第七条超出上限的成员书变体详情记录。")
+        res_bad = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertFalse(res_bad["ok"])
+        self.assertTrue(any("min(book_count=10, 6)=6" in e for e in res_bad["errors"]))
+
+    def test_reject_foreign_and_zombie_redirects(self) -> None:
+        clustering, raw_stories, samples, _ = _make_v2_bundle()
+        # Add an unrelated prototype belonging to another track in external_protos mode
+        foreign_proto = {
+            "id": "P00100",
+            "world": "古风",
+            "title": "他赛道既有原型标题用于交叉测试",
+            "story": "女官入宫查案时意外撞破权臣私运军械的旧账，她不动声色将账册抄本送入御前，借秋狝围猎当众揭穿对方并顺势掌管尚宫局印信。",
+            "variants": [],
+        }
+        all_protos = clustering["prototypes"] + [foreign_proto]
+        tree_only = {"schema_version": "2.0", "track_id": "short/test-track", "nodes": clustering["nodes"]}
+        # Foreign redirect points to P00100 (exists in external_protos, NOT in this track's active prototypes)
+        foreign_redirects = dict(clustering["redirects"], P00500="P00100")
+        res_foreign = tool.validate_bundle(
+            tree_only,
+            prototypes=all_protos,
+            redirects=foreign_redirects,
+            raw_stories=raw_stories,
+            links=clustering["links"],
+            samples=samples,
+            external_protos=True,
+        )
+        self.assertFalse(res_foreign["ok"])
+        self.assertTrue(any("foreign/zombie redirect 'P00500' -> 'P00100'" in e for e in res_foreign["errors"]))
+
+        # Zombie redirect pointing to completely non-existent prototype
+        clustering["redirects"]["P00777"] = "P00888"
+        res_zombie = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertFalse(res_zombie["ok"])
+        self.assertTrue(any("foreign/zombie redirect 'P00777' -> 'P00888'" in e for e in res_zombie["errors"]))
+
+    def test_text_length_bounds_exact_boundaries(self) -> None:
+        # Exact boundary pass: story=60, story=260, title=32, variant=65
+        clustering, raw_stories, samples, _ = _make_v2_bundle()
+        clustering["prototypes"][0]["title"] = "字" * 32
+        clustering["prototypes"][0]["story"] = "故" * 60
+        clustering["prototypes"][0]["variants"] = ["变" * 65]
+        clustering["prototypes"][1]["story"] = "事" * 260
+        res_pass = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertTrue(res_pass["ok"], res_pass["errors"])
+
+        # story = 59 (< 60) -> hard error
+        clustering, raw_stories, samples, _ = _make_v2_bundle()
+        clustering["prototypes"][0]["story"] = "故" * 59
+        res_short = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertFalse(res_short["ok"])
+        self.assertTrue(any("story length (59) out of bounds [60, 260]" in e for e in res_short["errors"]))
+
+        # story = 261 (> 260) -> hard error
+        clustering, raw_stories, samples, _ = _make_v2_bundle()
+        clustering["prototypes"][0]["story"] = "故" * 261
+        res_long = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertFalse(res_long["ok"])
+        self.assertTrue(any("story length (261) out of bounds [60, 260]" in e for e in res_long["errors"]))
+
+        # title = 33 (> 32) -> hard error
+        clustering, raw_stories, samples, _ = _make_v2_bundle()
+        clustering["prototypes"][0]["title"] = "题" * 33
+        res_title = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertFalse(res_title["ok"])
+        self.assertTrue(any("title length (33) exceeds max bound (32)" in e for e in res_title["errors"]))
+
+        # variant = 66 (> 65) -> hard error
+        clustering, raw_stories, samples, _ = _make_v2_bundle()
+        clustering["prototypes"][0]["variants"] = ["变" * 66]
+        res_var = tool.validate_bundle(clustering, raw_stories=raw_stories, samples=samples)
+        self.assertFalse(res_var["ok"])
+        self.assertTrue(any("variant[0] length (66) exceeds max bound (65)" in e for e in res_var["errors"]))
+
+    def test_long_serial_low_convergence_warning(self) -> None:
+        # mode=="long", books_count==40, multi_book_protos==4 (< 5) -> ok=True + strong warning
+        cl_warn, raw_warn, samp_warn = self._make_long_bundle(books_count=40, multi_book_protos=4)
+        res_warn = tool.validate_bundle(cl_warn, raw_stories=raw_warn, samples=samp_warn)
+        self.assertTrue(res_warn["ok"], res_warn["errors"])
+        self.assertEqual(res_warn["multi_book_prototypes"], 4)
+        self.assertEqual(len(res_warn["warnings"]), 1)
+        self.assertIn("low cross-book convergence", res_warn["warnings"][0])
+
+        # mode=="long", books_count==40, multi_book_protos==5 (>= 5) -> ok=True + no warning
+        cl_ok, raw_ok, samp_ok = self._make_long_bundle(books_count=40, multi_book_protos=5)
+        res_ok = tool.validate_bundle(cl_ok, raw_stories=raw_ok, samples=samp_ok)
+        self.assertTrue(res_ok["ok"], res_ok["errors"])
+        self.assertEqual(res_ok["multi_book_prototypes"], 5)
+        self.assertEqual(res_ok["warnings"], [])
+
+        # mode=="long", books_count==39 (< 40), multi_book_protos==2 -> no warning
+        cl_small, raw_small, samp_small = self._make_long_bundle(books_count=39, multi_book_protos=2)
+        res_small = tool.validate_bundle(cl_small, raw_stories=raw_small, samples=samp_small)
+        self.assertTrue(res_small["ok"], res_small["errors"])
+        self.assertEqual(res_small["warnings"], [])
+
+        # mode=="short", books_count==40, multi_book_protos==2 -> no long-serial warning
+        cl_short, raw_short, samp_short = self._make_long_bundle(books_count=40, multi_book_protos=2)
+        cl_short["track_id"] = "short/test-short"
+        for s in samp_short:
+            s["mode"] = "short"
+            s["track_id"] = "short/test-short"
+        for u in raw_short:
+            u["track_id"] = "short/test-short"
+            u["chapter_range"] = None
+        res_short = tool.validate_bundle(cl_short, raw_stories=raw_short, samples=samp_short)
+        self.assertTrue(res_short["ok"], res_short["errors"])
+        self.assertEqual(res_short["warnings"], [])
+
+    def test_verify_rendered_v2_public_json_directly(self) -> None:
+        cl_warn, raw_warn, samp_warn = self._make_long_bundle(books_count=40, multi_book_protos=3)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            tool.write_json(tmp / "cl.json", cl_warn)
+            tool.write_json(tmp / "raw.json", raw_warn)
+            tool.write_json(tmp / "samp.json", samp_warn)
+            dist = tmp / "dist"
+            rc_r, out_r, err_r = _run_cli([
+                "render",
+                "--tree", str(tmp / "cl.json"),
+                "--raw", str(tmp / "raw.json"),
+                "--samples", str(tmp / "samp.json"),
+                "--dist-dir", str(dist),
+                "--convergence-perms", "10",
+            ])
+            self.assertEqual(rc_r, 0, err_r)
+            self.assertEqual(len(json.loads(out_r)["warnings"]), 1)
+
+            pub_path = dist / "tracks/long/test-long.json"
+            # Verify the rendered v2 public JSON directly -> ok=True with long-serial warning
+            rc_v, out_v, err_v = _run_cli(["verify", "--tree", str(pub_path)])
+            self.assertEqual(rc_v, 0, err_v)
+            vres = json.loads(out_v)
+            self.assertTrue(vres["ok"])
+            self.assertEqual(len(vres["warnings"]), 1)
+
+            # Inject a foreign redirect & variant overflow into rendered public JSON -> verify hard-errors
+            pub_doc = json.loads(pub_path.read_text(encoding="utf-8"))
+            pub_doc["redirects"]["P09999"] = "P08888"
+            pub_doc["prototypes"][0]["variants"] = [f"变体{i}" for i in range(1, 8)]
+            tool.write_json(pub_path, pub_doc)
+            rc_bad, out_bad, _err_bad = _run_cli(["verify", "--tree", str(pub_path)])
+            self.assertEqual(rc_bad, 1)
+            errs = json.loads(out_bad)["errors"]
+            self.assertTrue(any("foreign/zombie redirect" in e for e in errs))
+            self.assertTrue(any("exceeds member book_count" in e for e in errs))
 
 
 if __name__ == "__main__":
