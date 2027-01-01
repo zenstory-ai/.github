@@ -263,6 +263,41 @@
         "mv3"
       ],
       "version": "1.0.0"
+    },
+    {
+      "categories": [
+        "automation",
+        "productivity",
+        "security"
+      ],
+      "displayName": "Muse Ops（连接、人设与审批守护）",
+      "disposition": "excluded",
+      "excludeReason": "Available from this repository only; ClawHub publication has not been requested.",
+      "include": [
+        "**/*"
+      ],
+      "maintainer": "worldwonderer",
+      "path": "skills/muse-ops",
+      "publisher": "worldwonderer",
+      "rebuildOn": [],
+      "rights": {
+        "evidence": "Not submitted for MIT-0 distribution.",
+        "status": "unconfirmed"
+      },
+      "runtimeDependsOn": [
+        "bin:python3",
+        "app:google-chrome",
+        "bin:launchctl"
+      ],
+      "slug": "muse-ops",
+      "supportedRuntimes": [],
+      "topics": [
+        "muse",
+        "browser-automation",
+        "approval-guard",
+        "persona-integrity"
+      ],
+      "version": "1.0.0"
     }
   ]
 }

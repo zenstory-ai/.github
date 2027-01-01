@@ -16,6 +16,7 @@ belongs in that project's own repository; only cross-repository skills live here
 | [`gemini-web-bridge`](gemini-web-bridge/) | Gemini Web Bridge（零 CDP 浏览器桥接）：通过本地 Chrome MV3 扩展与回环 WebSocket 复用普通 Chrome 登录态驱动 Gemini 网页端，支持后台防遮挡无焦点提问、可选模型/思考深度/搜索参数化与多 Profile 并行 |
 | [`jianying-macos`](jianying-macos/) | 剪映专业版（Mac）导出与还原：操作本机剪映导出并核验静帧、短视频和效果样张；从导出图量出调色、滤镜、锐化、文字和动画，用 ffmpeg 还原并逐像素验收 |
 | [`story-archetype-miner`](story-archetype-miner/) | 故事原型提炼与成树：无损通读完结短篇或按行号满章批读千章长篇，聚合完整剧情单元并脱敏提纯为纯净具体故事原型，经同构归并、特色变体保留与自底向上聚枝持续维护故事原型树 |
+| [`muse-ops`](muse-ops/) | Muse 运维与人设工程：核对账号/VM，经官方网关直连，人设 vault 与篡改自愈，分级审批与审计，自进化边界，以及向常开主机迁移控制面 |
 
 ## 安装 ｜ Install
 
