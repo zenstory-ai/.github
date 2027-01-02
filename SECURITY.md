@@ -11,7 +11,7 @@ Please do not open a public issue for a suspected vulnerability.
 
 - If the repository exposes a **Report a vulnerability** form under its
   **Security** tab, use that private form.
-- Otherwise, email **hello@zenstory.ai** with the repository name, affected
+- Otherwise, email **support@zenstory.ai** with the repository name, affected
   version or commit, impact, reproduction steps, and any proof of concept.
 
 We aim to acknowledge reports within 72 hours and provide an initial assessment

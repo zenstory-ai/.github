@@ -49,7 +49,7 @@ is officially representing the community in public spaces.
 ## Enforcement
 
 Report abusive, harassing, or otherwise unacceptable behavior privately to
-**hello@zenstory.ai**. All complaints will be reviewed promptly and fairly.
+**support@zenstory.ai**. All complaints will be reviewed promptly and fairly.
 Community leaders will respect the privacy and security of reporters.
 
 Enforcement may range from a private correction or warning to a temporary or

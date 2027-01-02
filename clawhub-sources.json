@@ -51,21 +51,9 @@
   "identities": [
     {
       "publisher": "worldwonderer",
-      "slug": "game-art-direction",
-      "repository": "zenstory-ai/novel-to-game",
-      "path": "skills/game-art-direction"
-    },
-    {
-      "publisher": "worldwonderer",
       "slug": "game-build",
       "repository": "zenstory-ai/novel-to-game",
       "path": "skills/game-build"
-    },
-    {
-      "publisher": "worldwonderer",
-      "slug": "game-concept",
-      "repository": "zenstory-ai/novel-to-game",
-      "path": "skills/game-concept"
     },
     {
       "publisher": "worldwonderer",
@@ -78,12 +66,6 @@
       "slug": "game-qa",
       "repository": "zenstory-ai/novel-to-game",
       "path": "skills/game-qa"
-    },
-    {
-      "publisher": "worldwonderer",
-      "slug": "game-world-design",
-      "repository": "zenstory-ai/novel-to-game",
-      "path": "skills/game-world-design"
     },
     {
       "publisher": "worldwonderer",
@@ -243,18 +225,6 @@
     },
     {
       "publisher": "worldwonderer",
-      "slug": "video-assemble",
-      "repository": "zenstory-ai/video-recap-skills",
-      "path": "skills/video-assemble"
-    },
-    {
-      "publisher": "worldwonderer",
-      "slug": "video-cut",
-      "repository": "zenstory-ai/video-recap-skills",
-      "path": "skills/video-cut"
-    },
-    {
-      "publisher": "worldwonderer",
       "slug": "video-recap",
       "repository": "zenstory-ai/video-recap-skills",
       "path": "skills/video-recap"
@@ -264,24 +234,6 @@
       "slug": "video-reference",
       "repository": "zenstory-ai/video-recap-skills",
       "path": "skills/video-reference"
-    },
-    {
-      "publisher": "worldwonderer",
-      "slug": "video-script",
-      "repository": "zenstory-ai/video-recap-skills",
-      "path": "skills/video-script"
-    },
-    {
-      "publisher": "worldwonderer",
-      "slug": "video-understanding",
-      "repository": "zenstory-ai/video-recap-skills",
-      "path": "skills/video-understanding"
-    },
-    {
-      "publisher": "worldwonderer",
-      "slug": "video-voiceover",
-      "repository": "zenstory-ai/video-recap-skills",
-      "path": "skills/video-voiceover"
     },
     {
       "publisher": "worldwonderer",
