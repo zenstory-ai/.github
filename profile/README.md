@@ -22,7 +22,7 @@ Pick a project based on your starting material and what you want to make. Skill 
 | Produce short dramas or motion comics<br>创作短剧与漫剧 | [**Drama Skills**](https://zenstory.ai/drama-skills) · [中文](https://zenstory.ai/zh/drama-skills) · [source](https://github.com/zenstory-ai/drama-skills) | Production skill suite |
 | Use visual workbenches for novels, short dramas, games, and video recaps in DeepSeek Harness<br>在 DeepSeek Harness 中用可视化工作台做小说、短剧、游戏与视频解说 | [**Oh Story DSH**](https://zenstory.ai/dsh) · [中文](https://zenstory.ai/zh/dsh) · [source](https://github.com/zenstory-ai/oh-story-dsh) | Community DSH plugin |
 | Turn a novel into a playable game<br>把小说改编成可玩游戏 | [**Novel to Game**](https://zenstory.ai/novel-to-game) · [中文](https://zenstory.ai/zh/novel-to-game) · [source](https://github.com/zenstory-ai/novel-to-game) | Adaptation skill pack |
-| Turn a video into a narrated Chinese recap<br>把视频做成中文解说成片 | [**Video Recap Skills**](https://zenstory.ai/video-recap) · [中文](https://zenstory.ai/zh/video-recap) · [source](https://github.com/zenstory-ai/video-recap-skills) | Video workflow |
+| Cut and narrate videos—montages, dialogue cuts, recaps, and CapCut/JianYing drafts<br>用 Agent 剪辑混剪、原声快剪与影视解说，导出成片或剪映草稿 | [**Video Recap Skills**](https://zenstory.ai/video-recap) · [中文](https://zenstory.ai/zh/video-recap) · [source](https://github.com/zenstory-ai/video-recap-skills) | Video skill pack |
 
 ## Guides · 创作指南
 

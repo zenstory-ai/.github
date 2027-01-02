@@ -34,4 +34,4 @@ ln -s "$PWD/skills/release-writing" "${CODEX_HOME:-$HOME/.codex}/skills/release-
 ```
 
 五个已上 ClawHub 的共享 skill 的版本、文件清单和发布入口见 [`.clawhub/`](../.clawhub/)。
-`jianying-macos`、`story-archetype-miner` 与 `gemini-web-bridge` 暂不上 ClawHub，请克隆本仓库安装。
+`jianying-macos`、`story-archetype-miner`、`gemini-web-bridge` 与 `muse-ops` 暂不上 ClawHub，请克隆本仓库安装。

@@ -48,7 +48,7 @@
         "**/*"
       ],
       "maintainer": "worldwonderer",
-      "packageDigest": "afcd1faa3b445d913df504c5e4a4db2a630f85215f921e8203ae86b91d54c352",
+      "packageDigest": "4265c37eb4a27cec3f3ce0572e265e362d9ffc7ca8f5675df54c6b8475968f76",
       "path": "skills/new-user-product-audit",
       "publisher": "worldwonderer",
       "rebuildOn": [],
@@ -64,7 +64,7 @@
         "onboarding",
         "user-testing"
       ],
-      "version": "1.0.5"
+      "version": "1.0.6"
     },
     {
       "categories": [
